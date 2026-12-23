@@ -134,3 +134,10 @@ def test_long_hostile_text_is_quick(piece):
     start = time.perf_counter()
     find_ids(text)
     assert time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize("text,why", [
+    ("it is 999999990019", "check digit"), ("aadhaar 999999990018", "nearby word"), ("it is ABCPE1234F", "shape"),
+])
+def test_findings_say_why(text, why):
+    assert why in find_ids(text)[0].why

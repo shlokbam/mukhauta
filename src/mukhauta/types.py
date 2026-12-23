@@ -9,6 +9,7 @@ class Finding:
     start: int
     end: int
     score: float
+    why: str = "looks like a name"
 
 
 @dataclass(frozen=True)

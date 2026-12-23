@@ -1,5 +1,6 @@
 """Find Indian IDs by shape, check digit and nearby words. When unsure, report."""
 import re
+from dataclasses import replace
 
 from .clean import NUMBER_WORD, clean
 from .types import Finding
@@ -103,10 +104,21 @@ def find_ids(text):
     for kind, score, patterns in _FINDERS:
         for pattern in patterns:
             for match in pattern.finditer(cleaned.text):
-                total = score(match) + _nearby(kind, cleaned.text, *match.span())
+                nearby = _nearby(kind, cleaned.text, *match.span())
+                total = score(match) + nearby
                 if total >= THRESHOLD:
-                    found.append(Finding(kind, *cleaned.span(*match.span()), round(min(total, 1.0), 2)))
+                    why = _why(kind, match.group(), nearby > 0)
+                    found.append(Finding(kind, *cleaned.span(*match.span()), round(min(total, 1.0), 2), why))
     return merge(found)
+
+
+def _why(kind, value, hint):
+    reasons = ["shape"]
+    if kind == "AADHAAR" and verhoeff_ok(re.sub(r"\D", "", value)):
+        reasons.append("check digit")
+    if hint:
+        reasons.append("nearby word")
+    return " and ".join(reasons)
 
 
 def _nearby(kind, text, start, end):
@@ -124,7 +136,7 @@ def merge(findings):
         if merged and f.start < merged[-1].end:
             last = merged[-1]
             best = max(last, f, key=lambda x: (x.score, x.end - x.start))
-            merged[-1] = Finding(best.type, last.start, max(last.end, f.end), best.score)
+            merged[-1] = replace(best, start=last.start, end=max(last.end, f.end))
         else:
             merged.append(f)
     return merged

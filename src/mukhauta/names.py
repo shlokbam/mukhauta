@@ -35,7 +35,7 @@ def find_introduced_names(text):
     found = []
     for match in _INTRO.finditer(text):
         name = match["name"].rstrip(".'’")
-        found.append(Finding("NAME", match.start("name"), match.start("name") + len(name), 0.8))
+        found.append(Finding("NAME", match.start("name"), match.start("name") + len(name), 0.8, "introduced as a name"))
     return found
 
 
