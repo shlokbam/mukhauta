@@ -3,7 +3,7 @@ import re
 
 from .clean import clean
 from .finders import find_ids, merge
-from .names import PresidioNames, find_introduced_names
+from .names import AllNames, find_introduced_names
 from .store import MemoryStore
 from .types import Finding, MaskResult
 
@@ -17,7 +17,7 @@ class MaskError(Exception):
 
 class Guard:
     def __init__(self, name_finder=None):
-        self._find_names = name_finder or PresidioNames()
+        self._find_names = name_finder or AllNames()
         self._store = MemoryStore()
 
     def mask(self, text, *, user, chat):

@@ -9,7 +9,16 @@ description = "Your data wears a mask before it meets the AI."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["presidio-analyzer>=2.2.366,<3"]
+dependencies = [
+    "cryptography>=44",
+    "gliner>=0.2.30,<0.3",
+    "huggingface-hub",
+    "onnxruntime",
+    "presidio-analyzer>=2.2.366,<3",
+    # Newer versions of these two break gliner 0.2.30.
+    "torch>=2.6,<2.9",
+    "transformers>=4.51,<5",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

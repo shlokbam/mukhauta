@@ -1,5 +1,6 @@
 """Find people's names: introductions by rule, the rest with a local model."""
 import re
+from pathlib import Path
 
 from .types import Finding
 
@@ -66,11 +67,87 @@ class PresidioNames:
         for r in self._analyzer.analyze(text=text, language="en", entities=["PERSON"]):
             if any(r.start < end and start < r.end for start, end in labels):
                 continue
-            words = list(_NAME_WORD.finditer(text, r.start, r.end))
-            while words and words[0].group().lower() in _NOT_NAMES:
-                words.pop(0)
-            while words and words[-1].group().lower() in _NOT_NAMES:
-                words.pop()
-            if words and re.search(r"[A-Za-z]{2}", words[0].group()):
-                found.append(Finding("NAME", words[0].start(), words[-1].end(), round(r.score, 2)))
+            name = _trim(text, r.start, r.end, _NAME_WORD, _NOT_NAMES)
+            if name and re.search(r"[A-Za-z]{2}", text[slice(*name)]):
+                found.append(Finding("NAME", *name, round(r.score, 2)))
         return found
+
+
+# Hindi vowel signs are not \w, so the letters are spelled out. Without this
+# the model sees every Hindi word broken into pieces and finds nothing.
+_HINDI_WORD = re.compile(r"[\w\u0900-\u0963\u200c\u200d]+(?:[-_][\w\u0900-\u0963]+)*|\S")
+_HINDI_LETTER = re.compile(r"[\u0904-\u0939\u0958-\u0961]")
+_HINDI_NOT_NAMES = set(
+    "मेरा मेरी मेरे मैं मुझे हम हमारा आप आपका आपकी यह वह जी श्री श्रीमती डॉक्टर डॉ नाम नंबर फोन मोबाइल आधार पैन कार्ड "
+    "यूपीआई खाता लोन बैंक का की के को ने से में पर और है हैं कल आज भाई बहन पिता माता मां माँ पापा मम्मी बेटा बेटी दोस्त टीचर "
+    "किरायेदार आवेदक ग्राहक नमस्ते".split()
+)
+
+
+class HindiNames:
+    """Names in Hindi script, found by a small multilingual model on this machine."""
+
+    # Chosen on templates.txt and holdout.txt, then checked on hindi.txt.
+    _CUTOFF = 0.1
+    # The model ignores the end of a long text and is weaker on long pieces,
+    # so it reads short, overlapping ones.
+    _WORDS, _OVERLAP = 30, 8
+
+    def __init__(self, folder=None):
+        from .models import hindi_folder
+
+        try:
+            folder = Path(folder or hindi_folder())
+            ready = (folder / "onnx/model_int8.onnx").exists()
+        except OSError:
+            ready = False
+        if not ready:
+            raise RuntimeError("The Hindi name model is not installed. Run: python -m mukhauta.models")
+        from gliner import GLiNER
+
+        self._model = GLiNER.from_pretrained(
+            str(folder), load_onnx_model=True, load_tokenizer=True, onnx_model_file="onnx/model_int8.onnx"
+        )
+        self._model.data_processor.words_splitter = _split_words
+
+    def __call__(self, text):
+        if not _HINDI_LETTER.search(text):
+            return []
+        words = list(_HINDI_WORD.finditer(text))
+        step = self._WORDS - self._OVERLAP
+        parts = [words[i:i + self._WORDS] for i in range(0, max(1, len(words) - self._OVERLAP), step)]
+        spans = [(p[0].start(), p[-1].end()) for p in parts]
+        found = []
+        for i in range(0, len(spans), 8):
+            batch = spans[i:i + 8]
+            results = self._model.inference([text[a:b] for a, b in batch], ["person"], threshold=self._CUTOFF)
+            for (start, _), people in zip(batch, results):
+                for r in people:
+                    name = _trim(text, start + r["start"], start + r["end"], _HINDI_WORD, _HINDI_NOT_NAMES)
+                    if name and _HINDI_LETTER.search(text, *name):
+                        found.append(Finding("NAME", *name, 0.6))
+        return sorted(set(found), key=lambda f: f.start)
+
+
+class AllNames:
+    """The default: English and Hinglish names, plus names in Hindi script."""
+
+    def __init__(self):
+        self._finders = [PresidioNames(), HindiNames()]
+
+    def __call__(self, text):
+        return sorted((f for finder in self._finders for f in finder(text)), key=lambda f: f.start)
+
+
+def _split_words(text):
+    return ((m.group(), m.start(), m.end()) for m in _HINDI_WORD.finditer(text))
+
+
+def _trim(text, start, end, word, not_names):
+    """Cut ordinary words off both ends. None if nothing is left."""
+    words = list(word.finditer(text, start, end))
+    while words and words[0].group().lower() in not_names:
+        words.pop(0)
+    while words and words[-1].group().lower() in not_names:
+        words.pop()
+    return (words[0].start(), words[-1].end()) if words else None

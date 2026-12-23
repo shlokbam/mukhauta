@@ -9,6 +9,10 @@ FILLS = 3
 _FIRST = "Rahul Priya Anita Sanjay Fatima Gurpreet Lakshmi Imran Deepak Kavya Joseph Meenakshi".split()
 _LAST = "Sharma Patil Desai Iyer Khan Singh Nair Reddy Das Kulkarni Fernandes Banerjee".split()
 _HINDI = ["राहुल शर्मा", "प्रिया पाटिल", "अनीता देसाई", "संजय सिंह", "फातिमा खान", "दीपक"]
+_HINDI_2 = [
+    "अमित वर्मा", "सुनीता यादव", "मोहम्मद आरिफ", "हरप्रीत कौर", "वेंकटेश राव", "रेखा", "नेहा गुप्ता", "अर्जुन",
+    "शबाना अंसारी", "विकास दुबे", "गणेश पवार", "ममता चौधरी", "सुब्रमण्यम", "जॉन डिसूजा", "कमला देवी", "रोहित",
+]
 _EN = "zero one two three four five six seven eight nine".split()
 _HG = "shunya ek do teen char paanch chhe saat aath nau".split()
 _HI = "शून्य एक दो तीन चार पांच छह सात आठ नौ".split()
@@ -59,6 +63,7 @@ def _value(slot, r):
         "EMAIL_SPOKEN": lambda: f"{first.lower()} dot {last.lower()} at example dot com",
         "NAME": lambda: r.choice([f"{first} {last}", f"{first} {last}", first]),
         "NAME_LOWER": lambda: f"{first} {last}".lower(),
+        "NAME_HI2": lambda: r.choice(_HINDI_2),
         "NAME_HINDI": lambda: r.choice(_HINDI),
     }[slot]()
 
@@ -72,7 +77,7 @@ def load(name="templates.txt"):
         language, template = line.split("|", 1)
         for _ in range(FILLS if "{" in template else 1):
             text, gold = "", []
-            for piece in re.split(r"(\{[A-Z_]+\})", template):
+            for piece in re.split(r"(\{[A-Z_0-9]+\})", template):
                 if piece.startswith("{"):
                     value = _value(piece[1:-1], r)
                     gold.append((piece[1:-1], len(text), len(text) + len(value)))

@@ -1,6 +1,6 @@
 import pytest
 
-from mukhauta.names import PresidioNames, find_introduced_names
+from mukhauta.names import AllNames, HindiNames, PresidioNames, find_introduced_names
 
 
 def names(finder, text):
@@ -57,3 +57,43 @@ def test_common_hinglish_words_are_not_names(presidio, text, expected):
 def test_missing_model_gives_a_clear_error():
     with pytest.raises(RuntimeError, match="en_core_web_nope"):
         PresidioNames(model="en_core_web_nope")
+
+
+@pytest.fixture(scope="module")
+def hindi():
+    return HindiNames()
+
+
+@pytest.mark.model
+@pytest.mark.parametrize("text,expected", [
+    ("राहुल शर्मा का लोन पास हुआ क्या?", ["राहुल शर्मा"]),
+    ("मैं फातिमा खान बोल रहा हूँ", ["फातिमा खान"]),
+    ("मेरा आधार लिंक नहीं है", []),
+    ("दिल्ली से मुंबई कितनी दूर है?", []),
+])
+def test_hindi_names(hindi, text, expected):
+    assert names(hindi, text) == expected
+
+
+@pytest.mark.model
+@pytest.mark.parametrize("filler", [50, 150, 400, 1500])
+def test_hindi_name_deep_in_a_long_message_is_found(hindi, filler):
+    text = "यह एक लंबा संदेश है। " * (filler // 5) + "राहुल शर्मा का लोन पास हुआ क्या?"
+    assert "राहुल शर्मा" in names(hindi, text)
+
+
+@pytest.mark.model
+def test_both_scripts_in_one_message():
+    finder = AllNames()
+    assert names(finder, "Rahul Sharma called. प्रिया पाटिल का लोन पास हुआ क्या?") == ["Rahul Sharma", "प्रिया पाटिल"]
+
+
+def test_missing_hindi_model_gives_a_clear_error(tmp_path):
+    with pytest.raises(RuntimeError, match="python -m mukhauta.models"):
+        HindiNames(folder=tmp_path / "nope")
+
+
+@pytest.mark.model
+def test_hindi_model_is_skipped_without_hindi_letters(hindi):
+    hindi._model = None  # would crash if used
+    assert names(hindi, "call ९८७६५४३२१० now") == []

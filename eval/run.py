@@ -57,7 +57,7 @@ def score(find, examples):
 
 if __name__ == "__main__":
     finders = [("Presidio default", presidio(False)), ("Presidio + India IDs", presidio(True)), ("Mukhauta", mukhauta())]
-    for name in ("templates.txt", "holdout.txt"):
+    for name in ("templates.txt", "holdout.txt", "hindi.txt"):
         examples = load(name)
         print(f"\n== {name}: {len(examples)} examples, {sum(len(e['gold']) for e in examples)} private values")
         for title, find in finders:
