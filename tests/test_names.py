@@ -21,7 +21,7 @@ def test_introduced_names(text, name):
 
 
 @pytest.mark.parametrize("text", [
-    "what is the name of this bank?", "file name is missing", "my name is not on the list", "mera naam kya hai", "आपका नाम क्या है",
+    "what is the name of this bank?", "file name is missing", "my name is not on the list", "mera naam kya hai", "आपका नाम क्या है", "बैंक के नाम एक पत्र लिखो", "bank ke naam ek letter likho",
 ])
 def test_not_an_introduction(text):
     assert names(find_introduced_names, text) == []

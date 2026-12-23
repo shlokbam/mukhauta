@@ -11,7 +11,7 @@ _STOP = (
     r"missing|required|है|हैं|और|क्या|मेरा|मेरी)(?![\w\u0900-\u097F])"
 )
 _INTRO = re.compile(
-    rf"(?:\bmy (?:full )?name(?: is|'s)|\bna+m|(?<![\u0900-\u097F])नाम[:,]?|(?:^|\n)[ \t]*(?:full )?name[ \t]*[:=])[ \t]+"
+    rf"(?:\bmy (?:full )?name(?: is|'s)|(?<!\bke )\bna+m|(?<![\u0900-\u097F])(?<!के )नाम[:,]?|(?:^|\n)[ \t]*(?:full )?name[ \t]*[:=])[ \t]+"
     rf"(?P<name>(?!{_STOP}){_WORD}(?:[ \t]+(?!{_STOP}){_WORD}){{0,2}})",
     re.I,
 )
