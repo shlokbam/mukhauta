@@ -1,10 +1,12 @@
 """Swap private data for labels before the AI, and back again for the user."""
 import re
+from dataclasses import replace
 
 from .clean import clean
 from .finders import find_ids, merge
 from .names import AllNames, find_introduced_names
 from .store import MemoryStore
+from .tools import ToolError, ToolRules, from_json, hint, is_person_name, long_number, to_json, walk
 from .types import Finding, MaskResult
 
 # Also accepts the small changes a model makes when it repeats a label.
@@ -16,30 +18,29 @@ class MaskError(Exception):
 
 
 class Guard:
-    def __init__(self, name_finder=None, store=None):
+    def __init__(self, name_finder=None, store=None, tools=None):
         self._find_names = name_finder or AllNames()
         self._store = store or MemoryStore()
+        self._rules = ToolRules(tools or {})
 
     def mask(self, text, *, user, chat):
         _check(text, user, chat)
-        labels = None
-        try:
-            findings = self._find(text)
-            values = [text[f.start:f.end] for f in findings]
-            labels = self._store.labels_for(
-                user, chat, [(f.type, _normal(f.type, value), value) for f, value in zip(findings, values)])
-            self._store.record(user, "masked", [(label, f.type, f.why) for f, label in zip(findings, labels)])
-        except Exception:
-            pass
-        # Raised outside the except block: the original error may quote the text.
-        if labels is None:
-            raise MaskError("could not check the text for private data, so it was not masked")
+        return MaskResult(*_or_stop(lambda: self._hide(text, user, chat)))
 
-        parts, copied = [], 0
-        for f, label in zip(findings, labels):
-            parts += [text[copied:f.start], f"<{label}>"]
-            copied = f.end
-        return MaskResult("".join(parts) + text[copied:], tuple(findings))
+    def _hide(self, text, user, chat, key=""):
+        """Swap everything private in the text for labels."""
+        prefix = hint(key)
+        findings = _without_prefix(self._find(prefix + text), len(prefix))
+        if text and is_person_name(key):
+            findings = merge([*findings, Finding("NAME", 0, len(text), 0.9, "field name")])
+        labels = self._labels(text, findings, user, chat)
+        self._store.record(user, "masked", [(label, f.type, f.why) for f, label in zip(findings, labels)])
+        return _swap(text, [(f.start, f.end, f"<{label}>") for f, label in zip(findings, labels)]), tuple(findings)
+
+    def _labels(self, text, findings, user, chat):
+        values = [text[f.start:f.end] for f in findings]
+        return self._store.labels_for(
+            user, chat, [(f.type, _normal(f.type, value), value) for f, value in zip(findings, values)])
 
     def unmask(self, text, *, user, chat):
         _check(text, user, chat)
@@ -49,6 +50,87 @@ class Guard:
         values = self._store.values_of(user, chat, labels)
         self._store.record(user, "unmasked", [(x, x.rpartition("_")[0], "shown to the user") for x in values])
         return _LABEL.sub(lambda m: values.get(m[1].upper(), m[0]), text)
+
+    def tool_call(self, tool, args, *, user, chat):
+        """Call before a tool runs. Real values go only where the rules allow.
+
+        args can be a dictionary, or JSON text as LLM APIs send it.
+        """
+        _check_ids(user, chat)
+
+        def open_all():
+            data = from_json(args) if isinstance(args, str) else args
+            as_text = data is not None and isinstance(args, str)
+            data = args if data is None else data
+            if isinstance(data, dict):
+                opened = {k: walk(v, self._opener(tool, k, user, chat), str(k)) for k, v in data.items()}
+            else:
+                opened = walk(data, self._opener(tool, None, user, chat))
+            return to_json(opened) if as_text else opened
+
+        return _or_stop(open_all)
+
+    def tool_result(self, tool, result, *, user, chat):
+        """Call after a tool runs, before the AI reads the result."""
+        _check_ids(user, chat)
+
+        def change(value, key):
+            text = value if isinstance(value, str) else long_number(value)
+            if text is None:
+                return value
+            masked, findings = self._hide(text, user, chat, key)
+            return masked if findings else value
+
+        def hide_all():
+            data = from_json(result) if isinstance(result, str) else None
+            return walk(result, change) if data is None else to_json(walk(data, change))
+
+        return _or_stop(hide_all)
+
+    def run(self, tool, function, args, *, user, chat):
+        """Run a tool with both checks. Errors are masked too."""
+        real = self.tool_call(tool, args, user=user, chat=chat)
+        try:
+            result, problem = function(**real), None
+        except Exception as error:
+            result, problem = None, f"{type(error).__name__}: {error}"
+        if problem is not None:
+            raise ToolError(self.mask(problem, user=user, chat=chat).text)
+        return self.tool_result(tool, result, user=user, chat=chat)
+
+    def _opener(self, tool, argument, user, chat):
+        allowed, name = self._rules.allowed(tool, argument), self._rules.shown_name(tool)
+
+        def change(value, key):
+            text = value if isinstance(value, str) else long_number(value)
+            if text is None:
+                return value
+            typed = list(_LABEL.finditer(text))
+            real = self._store.values_of(user, chat, [m[1].upper() for m in typed]) if typed else {}
+            # (start, end, label, real value) for every label we made
+            pieces = [(*m.span(), m[1].upper(), real[m[1].upper()]) for m in typed if m[1].upper() in real]
+            # The AI may also write a raw ID that it learned somewhere else.
+            prefix = hint(key)
+            raw = [f for f in _without_prefix(find_ids(prefix + text), len(prefix))
+                   if not any(f.start < m.end() and m.start() < f.end for m in typed)]
+            for f, label in zip(raw, self._labels(text, raw, user, chat) if raw else []):
+                pieces.append((f.start, f.end, label, text[f.start:f.end]))
+            if not pieces:
+                return value
+
+            swaps, log = [], []
+            for start, end, label, real_value in sorted(pieces):
+                kind = label.rpartition("_")[0]
+                given = kind in allowed
+                swaps.append((start, end, real_value if given else f"<{label}>"))
+                log.append(("given to tool" if given else "kept from tool", label, kind,
+                            f"{name} is {'' if given else 'not '}allowed {kind}"))
+            for action, *entry in log:
+                self._store.record(user, action, [tuple(entry)])
+            changed = _swap(text, swaps)
+            return value if changed == text else changed
+
+        return change
 
     def my_data(self, user):
         """Everything stored about this user. Show it only to them."""
@@ -69,9 +151,34 @@ class Guard:
         return merge([*typed, *find_ids(text), *find_introduced_names(text), *self._find_names(text)])
 
 
+def _or_stop(work):
+    try:
+        return work()
+    except Exception:
+        pass
+    # Raised outside the except block: the original error may quote the text.
+    raise MaskError("could not check the data for private details, so it was stopped")
+
+
+def _swap(text, swaps):
+    parts, copied = [], 0
+    for start, end, new in swaps:
+        parts += [text[copied:start], new]
+        copied = end
+    return "".join(parts) + text[copied:]
+
+
+def _without_prefix(findings, size):
+    return [replace(f, start=max(0, f.start - size), end=f.end - size) for f in findings if f.end > size]
+
+
 def _check(text, user, chat):
     if not isinstance(text, str):
         raise TypeError(f"text must be a string, not {type(text).__name__}")
+    _check_ids(user, chat)
+
+
+def _check_ids(user, chat):
     for name, value in (("user", user), ("chat", chat)):
         if not isinstance(value, str) or not value:
             raise ValueError(f"{name} must be a non-empty string")

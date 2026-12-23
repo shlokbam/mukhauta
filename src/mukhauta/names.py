@@ -77,6 +77,7 @@ class PresidioNames:
 # the model sees every Hindi word broken into pieces and finds nothing.
 _HINDI_WORD = re.compile(r"[\w\u0900-\u0963\u200c\u200d]+(?:[-_][\w\u0900-\u0963]+)*|\S")
 _HINDI_LETTER = re.compile(r"[\u0904-\u0939\u0958-\u0961]")
+_SENTENCE = re.compile(r"[^।॥!?\n]+[।॥!?]*")
 _HINDI_NOT_NAMES = set(
     "मेरा मेरी मेरे मैं मुझे हम हमारा आप आपका आपकी यह वह जी श्री श्रीमती डॉक्टर डॉ नाम नंबर फोन मोबाइल आधार पैन कार्ड "
     "यूपीआई खाता लोन बैंक का की के को ने से में पर और है हैं कल आज भाई बहन पिता माता मां माँ पापा मम्मी बेटा बेटी दोस्त टीचर "
@@ -89,8 +90,8 @@ class HindiNames:
 
     # Chosen on templates.txt and holdout.txt, then checked on hindi.txt.
     _CUTOFF = 0.1
-    # The model ignores the end of a long text and is weaker on long pieces,
-    # so it reads short, overlapping ones.
+    # The model ignores the end of a long text and is weaker on long pieces, so
+    # it reads one sentence at a time, and long sentences in overlapping parts.
     _WORDS, _OVERLAP = 30, 8
 
     def __init__(self, folder=None):
@@ -113,10 +114,7 @@ class HindiNames:
     def __call__(self, text):
         if not _HINDI_LETTER.search(text):
             return []
-        words = list(_HINDI_WORD.finditer(text))
-        step = self._WORDS - self._OVERLAP
-        parts = [words[i:i + self._WORDS] for i in range(0, max(1, len(words) - self._OVERLAP), step)]
-        spans = [(p[0].start(), p[-1].end()) for p in parts]
+        spans = list(self._pieces(text))
         found = []
         for i in range(0, len(spans), 8):
             batch = spans[i:i + 8]
@@ -127,6 +125,15 @@ class HindiNames:
                     if name and _HINDI_LETTER.search(text, *name):
                         found.append(Finding("NAME", *name, 0.6))
         return sorted(set(found), key=lambda f: f.start)
+
+
+    def _pieces(self, text):
+        for sentence in _SENTENCE.finditer(text):
+            words = list(_HINDI_WORD.finditer(text, *sentence.span()))
+            for i in range(0, max(1, len(words) - self._OVERLAP), self._WORDS - self._OVERLAP):
+                part = words[i:i + self._WORDS]
+                if part and _HINDI_LETTER.search(text, part[0].start(), part[-1].end()):
+                    yield part[0].start(), part[-1].end()
 
 
 class AllNames:

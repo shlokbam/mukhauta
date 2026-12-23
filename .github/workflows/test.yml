@@ -15,3 +15,4 @@ jobs:
       - run: pip install -e . pytest
       - run: python -m mukhauta.models
       - run: python -m pytest -q
+      - run: python eval/run.py -v
