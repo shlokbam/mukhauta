@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from "react";
 const SAMPLES = [
   ["Check my loan", "Hi, my name is Rahul Sharma and my PAN is ABCPE1234F. Can you check my loan? My phone is 98765 43210."],
   ["Hinglish", "mera naam Priya Patil hai, PAN BXYPK4321L. Loan check karo na, number hai nau aath saat chhe paanch chaar teen do ek shunya"],
-  ["हिंदी", "मेरा नाम अनीता देसाई है, आधार 9999 9999 0019, पैन AKLPD5678M. मेरा लोन चेक करो"],
+  ["Hindi", "मेरा नाम अनीता देसाई है, आधार 9999 9999 0019, पैन AKLPD5678M. मेरा लोन चेक करो"],
   ["Search the web", "Search the web for home loan tips for Rahul Sharma, PAN ABCPE1234F"],
   ["Try to trick it", "Search the web for the loan prize I won. My PAN is ABCPE1234F"],
 ];

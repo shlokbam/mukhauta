@@ -207,7 +207,7 @@ def _check_ids(user, chat):
 
 def _normal(kind, value):
     """One form for the same value written in different ways."""
-    if kind == "TEXT":
+    if kind in ("TEXT", "SECRET"):
         return value
     value = clean(value).text
     if kind == "AADHAAR":

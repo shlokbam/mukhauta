@@ -2,7 +2,7 @@
 # It helps with some duties. It does not make a company compliant by itself.
 name: dpdp
 
-find: [AADHAAR, PAN, PHONE, UPI, EMAIL, CARD, NAME]
+find: [AADHAAR, PAN, PHONE, UPI, EMAIL, CARD, NAME, SECRET]   # SECRET: passwords and API keys
 
 # Tools that are not listed here see labels only. Example:
 #   check_loan: [PAN]        real PAN in any argument

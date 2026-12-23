@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Answer, Step } from "./api";
-import { Face } from "./Face";
 import { Masked, Real } from "./Text";
 
 export type Turn = { id: number; text: string; answer?: Answer };
@@ -49,8 +48,8 @@ function ToolCard({ step }: { step: Step }) {
 function Welcome() {
   return (
     <section className="welcome">
-      <Face className="face" />
-      <div className="side mine"><h1>You type private details.</h1><p>Name, PAN, phone. In English, Hinglish or हिंदी.</p></div>
+      <img className="mark" src="/assets/logo.svg" alt="" />
+      <div className="side mine"><h1>You type private details.</h1><p>Name, PAN, phone. In English, Hinglish or Hindi.</p></div>
       <div className="side theirs"><h1>The AI gets labels.</h1><p>It still answers, checks your loan and searches the web.</p></div>
     </section>
   );

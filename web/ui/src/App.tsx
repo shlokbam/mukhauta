@@ -51,7 +51,7 @@ export function App() {
   return (
     <Pointed value={{ label, point }}>
       <header>
-        <a className="brand" href="/" aria-label="Mukhauta, home"><img src="/assets/icon.svg" alt="" /><span lang="hi">मुखौटा</span><span>Mukhauta</span></a>
+        <a className="brand" href="/" aria-label="Mukhauta, home"><img src="/assets/logo.svg" alt="" />Mukhauta</a>
         <nav aria-label="Pages">
           <button aria-current={page === "chat" ? "page" : undefined} onClick={() => setPage("chat")}>Chat</button>
           <button aria-current={page === "data" ? "page" : undefined} onClick={() => setPage("data")}>My data</button>

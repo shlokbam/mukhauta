@@ -107,3 +107,11 @@ def test_printing_objects_never_shows_values(guard):
 
 def test_numbers_from_two_countries_never_share_a_label(guard):
     assert guard.mask("+91 9876543210 and +1 987 654 3210", **ME).text == "<PHONE_1> and <PHONE_2>"
+
+
+def test_keys_that_differ_only_in_case_stay_apart():
+    guard = Guard(name_finder=lambda text: [])
+    one, two = "gsk" + "_aaaaBBBBccccDDDD1111", "gsk" + "_AAAABBBBccccDDDD1111"
+    masked = guard.mask(f"{one} and {two}", user="u", chat="c").text
+    assert masked == "<SECRET_1> and <SECRET_2>"
+    assert guard.unmask(masked, user="u", chat="c") == f"{one} and {two}"

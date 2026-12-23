@@ -18,6 +18,7 @@ _HINTS = {
     "CARD": r"\b(?:credit|debit|atm|bank) card\b|\bcard (?:no|number)\b|\bvisa\b|\bmastercard\b|\brupay\b|क्रेडिट|डेबिट",
     "IBAN": r"\biban\b",
     "NATIONAL_ID": r"\b(?:dni|nie|nif|nir|insee)\b|codice fiscale|s[ée]curit[ée] sociale|\bnational id\b",
+    "SECRET": r"\bpass(?:word|code|phrase|wd)\b|\bpwd\b|\bapi[ _-]?key\b|\bsecret\b|\btoken\b|पासवर्ड",
 }
 _HINTS = {kind: re.compile(pattern, re.I) for kind, pattern in _HINTS.items()}
 
@@ -112,7 +113,20 @@ _SAID_DOT = r"(?: dot | ?[\[(]dot[\])] ?)"
 _DOT = rf"(?:{_SAID_DOT}|\.)"
 _NOT_A_SITE = r"(?!(?:the|a|an|this|that|my|your|his|her|our|their|each|every)\b)"
 
+# Keys that say what they are.
+_KEYS = (
+    r"(?:gsk|gh[pousr]|github_pat|hf|npm|(?:sk|rk|rzp)_(?:live|test))_\w{14,250}"
+    r"|sk-[\w\-]{20,250}|glpat-[\w\-]{16,64}|xox[abeprs]-[\w\-]{10,250}|A[KS]IA[A-Z0-9]{16}|AIza[\w\-]{35}"
+    r"|eyJ[\w\-]{8,2000}\.eyJ[\w\-]{8,4000}\.[\w\-]{8,1000}"
+)
+
 _FINDERS = [
+    ("SECRET", lambda match: 0.99, [
+        rf"(?<![\w\-])(?:{_KEYS})(?![\w\-])",
+        r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[^-]{0,8000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?",
+    ]),
+    # Letters and digits together: masked only near a word such as "password".
+    ("SECRET", lambda match: 0, [r"(?<!\S)(?=\S{0,64}\d)(?=\S{0,64}[^\W\d_])[^\s<>,;\"'`]{7,127}[^\s<>,;\"'`.:!?)]"]),
     ("AADHAAR", _score_aadhaar, [
         rf"(?<![\w+])(?<!\d[.,]){_NO_CARD_BEFORE}\d{{4}}([ -])\d{{4}}\1\d{{4}}(?!\w){_NO_CARD_AFTER}",
         r"(?<![\w+])\d{11,13}(?!\w)",

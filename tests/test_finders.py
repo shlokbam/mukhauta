@@ -177,3 +177,48 @@ def test_long_hostile_text_is_quick(piece):
 ])
 def test_findings_say_why(text, why):
     assert why in find_ids(text)[0].why
+
+
+# Made-up keys, joined here so that secret scanners do not mistake them for real ones.
+_BODY = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+
+
+@pytest.mark.parametrize("value", [
+    "gsk" + "_" + _BODY, "sk" + "-proj-" + _BODY, "sk" + "-ant-api03-" + _BODY, "ghp" + "_" + _BODY,
+    "github" + "_pat_" + _BODY, "AKIA" + "Z7Q2M4N6P8R1T3V5", "AIza" + _BODY[:35], "xoxb" + "-1234567890-" + _BODY,
+    "hf" + "_" + _BODY, "rzp" + "_live_" + _BODY[:14], "sk" + "_live_" + _BODY,
+    "eyJ" + _BODY + ".eyJ" + _BODY + "." + _BODY,
+    "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIabc123+/=\nxyz\n-----END RSA " + "PRIVATE KEY-----",
+])
+def test_keys_are_masked_without_a_hint(value):
+    assert found(f"yeh env me put karde - {value} ok") == [("SECRET", value)]
+
+
+@pytest.mark.parametrize("text,value", [
+    ("my password is Rahul@1234", "Rahul@1234"),
+    ("password: hunter2024, thanks", "hunter2024"),
+    ("api key = 8f3a9c2e7b1d4f60", "8f3a9c2e7b1d4f60"),
+    ("मेरा पासवर्ड Sona#9876 है", "Sona#9876"),
+])
+def test_passwords_are_masked_when_the_word_is_nearby(text, value):
+    assert found(text) == [("SECRET", value)]
+
+
+@pytest.mark.parametrize("text", [
+    "I forgot my password, please reset it", "the password is incorrect", "what is an API key?",
+    "use gsk_ at the start", "the sk-learn library", "model gpt-oss-120b is good",
+])
+def test_talking_about_passwords_is_fine(text):
+    assert found(text) == []
+
+
+def test_other_details_near_the_word_password_keep_their_type():
+    assert found("password reset for rahul12@example.com, PAN ABCPE1234F") == [
+        ("EMAIL", "rahul12@example.com"), ("PAN", "ABCPE1234F")]
+
+
+@pytest.mark.parametrize("junk", ["password a1", "-----BEGIN PRIVATE KEY-----", "eyJa.", "a1.", "sk-"])
+def test_hostile_secrets_are_quick(junk):
+    start = time.perf_counter()
+    find_ids(junk * (20_000 // len(junk)))
+    assert time.perf_counter() - start < 2

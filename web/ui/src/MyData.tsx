@@ -3,7 +3,7 @@ import { forgetMe, mine, type Mine } from "./api";
 import { Label } from "./Text";
 
 const TYPES: Record<string, string> = {
-  AADHAAR: "Aadhaar", PAN: "PAN", PHONE: "Phone", UPI: "UPI", EMAIL: "Email", NAME: "Name", CARD: "Card",
+  AADHAAR: "Aadhaar", PAN: "PAN", PHONE: "Phone", UPI: "UPI", EMAIL: "Email", NAME: "Name", CARD: "Card", SECRET: "Password or key",
   TEXT: "A label someone wrote, not your data",
 };
 const ACTIONS: Record<string, string> = {
