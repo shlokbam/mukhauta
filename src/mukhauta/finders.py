@@ -1,0 +1,145 @@
+"""Find Indian IDs by shape, check digit and nearby words. When unsure, report."""
+import re
+
+from .clean import NUMBER_WORD, clean
+from .types import Finding
+
+THRESHOLD = 0.5
+_HINT = 0.5      # added when a word such as "aadhaar" is nearby
+_LOOKALIKE = 0.5  # removed when the number is introduced as an order, amount, etc.
+_BEFORE, _AFTER = 40, 25
+
+_HINTS = {
+    "AADHAAR": r"\baa?dh+aa?r\b|\badhaa?r\b|\buid(?:ai)?\b|आधार",
+    "PAN": r"\bpan\b|permanent account|पैन",
+    "PHONE": r"\b(?:tele)?phone\b|\bfone\b|\bmob(?:ile)?\b|\bcall\b|\bwhats?app\b|\bcontact\b|फ़ोन|फोन|मोबाइल|व्हाट्सएप",
+    "UPI": r"\bupi\b|\bvpa\b|\bg(?:oogle )?pay\b|\bphonepe\b|\bpaytm\b|\bbhim\b|यूपीआई",
+}
+_HINTS = {kind: re.compile(pattern, re.I) for kind, pattern in _HINTS.items()}
+
+# Only counts when it sits right in front: "order no: 987..." but not
+# "about my order, call 987...".
+_LOOKALIKE_BEFORE = re.compile(
+    r"(?:₹|\brs\.?|\binr|\b(?:order|invoice|bill|transaction|txn|tracking|awb|ticket|booking|sku|ref(?:erence)?|utr|pnr)\b"
+    r"(?:\s*(?:id|no|number|num|ref|ka|is|model)\b\.?|\s*[:#=\-])*)\s*$",
+    re.I,
+)
+
+_UPI_BANKS = set(
+    "ybl ibl axl paytm ptyes ptsbi pthdfc ptaxis upi okaxis okhdfcbank okicici oksbi apl yapl "
+    "sbi icici hdfcbank axisbank kotak idfcbank barodampay pnb cnrb unionbank indus federal "
+    "airtel jio fbl rbl yesbank waicici wahdfcbank waaxis wasbi".split()
+)
+
+
+def _score_aadhaar(match):
+    digits = re.sub(r"\D", "", match.group())
+    tidy = re.fullmatch(r"\d{12}|\d{4}([ -])\d{4}\1\d{4}", match.group())
+    good = len(digits) == 12 and digits[0] in "23456789" and verhoeff_ok(digits)
+    if good:
+        return 0.9 if tidy else 0.4
+    return 0.5 if tidy and len(match.group()) == 14 else 0.1
+
+
+def _score_pan(match):
+    value = match.group()
+    if re.fullmatch(r"[A-Za-z]{5}\d{4}[A-Za-z]", value):
+        return 0.9 if value[3].upper() in "ABCFGHJLPT" else 0.8
+    if re.fullmatch(r"[A-Z]{5}[ -]?\d{4}[ -]?[A-Z]", value):
+        return 0.7
+    return 0.1
+
+
+def _score_phone(match):
+    number = match["number"]
+    tidy = re.fullmatch(r"\d{10}|\d{5}[ -]\d{5}|\d{3}[ -]\d{3}[ -]\d{4}|\d{4}[ -]\d{3}[ -]\d{3}", number)
+    if match["prefix"].startswith("+"):
+        return 0.95
+    return 0.7 if tidy else 0.2
+
+
+def _score_upi(match):
+    return 0.95 if match["bank"].lower() in _UPI_BANKS else 0.6
+
+
+# A group of exactly four digits right beside a match means a 16-digit card.
+_NO_CARD_BEFORE = r"(?<!(?<!\d)\d{4}[ -])"
+_NO_CARD_AFTER = r"(?![ -]\d{4}(?!\d))"
+
+_SAID_DOT = r"(?: dot | ?[\[(]dot[\])] ?)"
+_DOT = rf"(?:{_SAID_DOT}|\.)"
+_NOT_A_SITE = r"(?!(?:the|a|an|this|that|my|your|his|her|our|their|each|every)\b)"
+
+_FINDERS = [
+    ("AADHAAR", _score_aadhaar, [
+        rf"(?<![\w+])(?<!\d[.,]){_NO_CARD_BEFORE}\d{{4}}([ -])\d{{4}}\1\d{{4}}(?!\w){_NO_CARD_AFTER}",
+        r"(?<![\w+])\d{11,13}(?!\w)",
+        rf"(?<![\w+]){_NO_CARD_BEFORE}\d(?:[ -]?\d){{10,12}}(?!\w){_NO_CARD_AFTER}",
+    ]),
+    ("PAN", _score_pan, [
+        r"(?<![\w@])[A-Za-z]{5}[ -]?\d{4}[ -]?[A-Za-z](?![\w@])",
+        r"(?<![\w@])[A-Za-z]{4,6}\d{3,5}[A-Za-z](?![\w@])",
+    ]),
+    ("PAN", lambda match: 0.9, [
+        rf"(?i)(?<!\w)[a-z](?:[ \-][a-z]){{4}}(?:[ \-](?:\d|{NUMBER_WORD})){{4}}[ \-][a-z](?!\w)",
+    ]),
+    ("PHONE", _score_phone, [
+        r"(?<![\w+])(?P<prefix>(?:\+?91[ -]?|0)?)(?P<number>[6-9]\d(?:[ -]?\d){8})(?![\w@])",
+    ]),
+    ("PHONE", lambda match: 0.6, [r"(?<![\w+])0\d{2,4}[ -]\d{6,8}(?!\w)"]),
+    ("UPI", _score_upi, [r"(?<![\w.\-])[\w.\-]{2,}@(?P<bank>[A-Za-z]{2,})(?![\w-])(?!\.\w)"]),
+    ("EMAIL", lambda match: 0.95, [r"(?<![\w.+\-])[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)*\.[^\W\d_]{2,}"]),
+    ("EMAIL", lambda match: 0.8, [
+        rf"(?i)(?<![\w.+\-])[\w.+\-]+(?:{_SAID_DOT}[\w.+\-]+)*(?: at | ?[\[(]at[\])] ?){_NOT_A_SITE}[\w\-]+(?:{_DOT}[\w\-]+)*?"
+        rf"(?:{_DOT}(?:com|in|org|net|edu|gov|io|co)){{1,2}}(?!\w)",
+    ]),
+]
+_FINDERS = [(kind, score, [re.compile(p) for p in patterns]) for kind, score, patterns in _FINDERS]
+
+
+def find_ids(text):
+    cleaned = clean(text)
+    found = []
+    for kind, score, patterns in _FINDERS:
+        for pattern in patterns:
+            for match in pattern.finditer(cleaned.text):
+                total = score(match) + _nearby(kind, cleaned.text, *match.span())
+                if total >= THRESHOLD:
+                    found.append(Finding(kind, *cleaned.span(*match.span()), round(min(total, 1.0), 2)))
+    return merge(found)
+
+
+def _nearby(kind, text, start, end):
+    before, after = text[max(0, start - _BEFORE):start], text[end:end + _AFTER]
+    hint = _HINTS.get(kind)
+    if hint and (hint.search(before) or hint.search(after)):
+        return _HINT
+    return -_LOOKALIKE if _LOOKALIKE_BEFORE.search(before) else 0
+
+
+def merge(findings):
+    """Join overlapping findings. The strongest names it; all of the text is covered."""
+    merged = []
+    for f in sorted(findings, key=lambda f: (f.start, -f.end)):
+        if merged and f.start < merged[-1].end:
+            last = merged[-1]
+            best = max(last, f, key=lambda x: (x.score, x.end - x.start))
+            merged[-1] = Finding(best.type, last.start, max(last.end, f.end), best.score)
+        else:
+            merged.append(f)
+    return merged
+
+
+_D = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],
+      [4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],
+      [8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]]
+_P = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],
+      [9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]]
+
+
+def verhoeff_ok(digits):
+    """Aadhaar's check digit. Catches any single wrong digit and most swaps."""
+    check = 0
+    for i, digit in enumerate(reversed(digits)):
+        check = _D[check][_P[i % 8][int(digit)]]
+    return check == 0

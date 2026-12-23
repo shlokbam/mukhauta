@@ -1,0 +1,16 @@
+name: test
+on: push
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e . pytest
+      - run: python -m spacy download en_core_web_lg
+      - run: python -m pytest -q

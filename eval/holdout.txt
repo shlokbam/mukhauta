@@ -1,0 +1,42 @@
+# Written before the fixes that followed the first run. Do not tune rules on these.
+en|Hey, {NAME} here. Can you fix my {PAN} record?
+en|Attached: Aadhaar copy ({AADHAAR}) of my father {NAME}
+en|pls block sim {PHONE} it was stolen
+en|Reach out to {EMAIL} and cc {EMAIL}
+en|for PAN it is {PAN_SPOKEN}, spelled out
+en|write to {EMAIL_SPOKEN} please
+en|the bank says {AADHAAR_BAD} does not match my aadhaar
+en|Dr {NAME} will see you at 5
+en|I sent 2000 to {UPI} yesterday by mistake
+en|draft a reply to {NAME} saying the visit is on Friday
+en|landlord: {NAME}, {PHONE}, pays rent through {UPI}
+en|emergency contact {PHONE_WORDS}
+hinglish|{NAME} bhaiya ka number {PHONE} save kar lo
+hinglish|meri behen {NAME} ka PAN {PAN} galat hai
+hinglish|naam {NAME} hai, aadhaar {AADHAAR}
+hinglish|is number pe message bhejo {PHONE_HINGLISH}
+hinglish|{UPI} pe do hazaar bhejne hain
+hinglish|{NAME_LOWER} ko bolo ki kal aaye
+hinglish|papa ka adhar {AADHAAR_BAD} update karwana hai
+hinglish|mujhe {EMAIL} pe invoice chahiye
+hi|मेरी बहन {NAME_HINDI} का आधार {AADHAAR_HINDI} है
+hi|कृपया {PHONE_HINDI} पर संदेश भेजें
+hi|पैन कार्ड {PAN} खो गया
+hi|मैं {NAME_HINDI} बोल रहा हूँ
+hi|{PHONE_HINDI_WORDS} पर फोन करना
+en|Booking ID 8456712390 is confirmed
+en|My order #998877665544 is missing two items
+en|Compare SIP returns of 12% and 15% over 10 years
+en|Flight AI2451 leaves at 0615 from T3
+en|Account closed on 12-10-2025, balance 0.00
+en|The barcode is 8901030865278
+en|Does the office dot the i at all?
+hinglish|kal chutti hai kya, batao na
+hinglish|yeh phone kitne ka hai?
+hinglish|ghar ke paas achha dhaba batao
+hinglish|mujhe gaana sunao yaar
+hinglish|train number 12123 late hai kya
+hinglish|paise kab tak wapas aayenge
+hi|दिल्ली से मुंबई कितनी दूर है?
+hi|मुझे एक कविता सुनाओ
+hi|ट्रेन 12951 कब आएगी?

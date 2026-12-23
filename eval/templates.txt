@@ -1,0 +1,103 @@
+# One example per line: language | text. {SLOTS} are filled with made-up values.
+# Lines without slots, and numbers outside slots, must NOT be masked.
+en|My Aadhaar is {AADHAAR}, check my loan.
+en|aadhaar number {AADHAAR} and phone {PHONE}
+en|Please update KYC for {NAME}, Aadhaar {AADHAAR}, PAN {PAN}.
+en|{AADHAAR} is what is printed on the card
+en|I think my adhar card no is {AADHAAR_BAD}, please check
+en|UID: {AADHAAR_BAD}
+en|can you verify {AADHAAR} for me
+en|My PAN is {PAN}
+en|{PAN} is this valid?
+en|pan card number {PAN_SPACED} for {NAME}
+en|Tax was deducted against {PAN}, why?
+en|the permanent account number on file is {PAN}
+en|my pan is {PAN_SPOKEN}
+en|Call me on {PHONE} after 6
+en|{PHONE} is my new number
+en|My number is {PHONE_WORDS}, call anytime
+en|whatsapp me at {PHONE}, not at the office
+en|You can reach {NAME} at {PHONE} or {EMAIL}.
+en|about my order 4482, call {PHONE}
+en|office landline is {LANDLINE}
+en|Send the money to {UPI}
+en|my upi id is {UPI} and I paid 500 rupees
+en|refund to {UPI} please
+en|Did {UPI} get the payment of Rs 1200?
+en|Email the statement to {EMAIL}
+en|{EMAIL} is not receiving any OTP
+en|my email is {EMAIL_SPOKEN}
+en|My name is {NAME} and I live in Pune
+en|Please send the report to {NAME} by Monday.
+en|{NAME} applied for a home loan last week.
+en|Is {NAME} approved for the loan?
+en|Write a leave letter from {NAME} to {NAME} about a wedding.
+en|my friend {NAME_LOWER} needs a loan too
+en|Name: {NAME}
+en|Summarise this: {NAME} ({PHONE}, {EMAIL}) bought a car using {UPI}.
+en|Customer {NAME} with PAN {PAN} has raised a complaint
+hinglish|mera naam {NAME} hai aur mera aadhaar {AADHAAR} hai
+hinglish|mera naam {NAME_LOWER} hai
+hinglish|mera PAN {PAN} hai, loan check karo
+hinglish|bhai mera adhar no {AADHAAR_BAD} hai dekh lo
+hinglish|mera number {PHONE} hai, call karna
+hinglish|{PHONE} pe call karo
+hinglish|mera number hai {PHONE_HINGLISH}
+hinglish|paise {UPI} pe bhej do
+hinglish|gpay kar do {UPI} par
+hinglish|{EMAIL} pe mail kar dena
+hinglish|{NAME} ko 500 rupaye bhej do
+hinglish|{NAME} ka loan approve hua kya?
+hinglish|aadhaar link karna hai {AADHAAR} se
+hinglish|PAN card {PAN} ka status batao
+hinglish|mummy ka aadhaar {AADHAAR} aur papa ka {AADHAAR}
+hinglish|yeh lo {AADHAAR}
+hinglish|kal {NAME} ne {PHONE} se call kiya tha
+hinglish|mera pan {PAN_SPACED} hai
+hinglish|aadhar ke last mein galti hai {AADHAAR_BAD}
+hi|मेरा आधार नंबर {AADHAAR} है
+hi|मेरा आधार {AADHAAR_HINDI} है
+hi|मेरा पैन {PAN} है
+hi|मेरा फोन नंबर {PHONE} है
+hi|मेरा नंबर {PHONE_HINDI} है
+hi|मेरा नंबर {PHONE_HINDI_WORDS} है
+hi|मेरा नाम {NAME_HINDI} है
+hi|{NAME_HINDI} का लोन पास हुआ क्या?
+hi|{UPI} पर पैसे भेज दो
+hi|मुझे {EMAIL} पर ईमेल करो
+hi|आधार {AADHAAR_BAD} गलत है क्या?
+hi|{PHONE} पर कॉल करें
+hi|नाम {NAME_HINDI}, मोबाइल {PHONE}
+en|Order ID 999999990019 has not arrived
+en|order number 9876543210 is delayed
+en|Invoice no. 987654321012 is unpaid
+en|Transaction ref 987654321098 failed
+en|My tracking number is 784512369874
+en|We sold 15000 units in 2024 at Rs 499 each
+en|The population is 1428627663
+en|What is the interest rate on a 20 year home loan?
+en|Explain how Aadhaar and PAN linking works
+en|Is Aadhaar mandatory for a SIM card?
+en|Model number ABX1234 is out of stock
+en|SKU PLMTR4521X needs restocking
+en|Meeting on 2026-12-24 at 10:30, room 402
+en|pi is 3.14159265358979
+en|The file hash is 9f86d081884c7d65
+en|Follow @cricket_fan for updates
+en|Version 10.4.2 build 20241201 crashed
+en|Timestamp 1735041600 looks wrong
+en|How do I pay with UPI?
+en|Write a poem about the monsoon in Mumbai
+en|The Tata Nexon costs 1500000 rupees
+en|Convert 1234567890 to binary
+hinglish|ek do teen char paanch bolna sikhao
+hinglish|aaj mausam kaisa hai?
+hinglish|aadhaar card kaise banta hai?
+hinglish|loan ke liye kya documents chahiye?
+hinglish|order 9876543210 kab aayega
+hinglish|mera naam kya hai?
+hinglish|UPI ka PIN kaise badle
+hi|आधार कार्ड कैसे बनवाएं?
+hi|आज मौसम कैसा है?
+hi|2024 में 15000 लोग आए थे
+hi|होम लोन की ब्याज दर क्या है?
