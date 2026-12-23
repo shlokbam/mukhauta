@@ -1,9 +1,9 @@
-"""Find Indian IDs by shape, check digit and nearby words. When unsure, report."""
+"""Find ID numbers by shape, check digit and nearby words. When unsure, report."""
 import re
 from dataclasses import replace
 
 from .clean import NUMBER_WORD, clean
-from .types import Finding
+from .types import TYPES, Finding
 
 THRESHOLD = 0.5
 _HINT = 0.5      # added when a word such as "aadhaar" is nearby
@@ -15,6 +15,9 @@ _HINTS = {
     "PAN": r"\bpan\b|permanent account|पैन",
     "PHONE": r"\b(?:tele)?phone\b|\bfone\b|\bmob(?:ile)?\b|\bcall\b|\bwhats?app\b|\bcontact\b|फ़ोन|फोन|मोबाइल|व्हाट्सएप",
     "UPI": r"\bupi\b|\bvpa\b|\bg(?:oogle )?pay\b|\bphonepe\b|\bpaytm\b|\bbhim\b|यूपीआई",
+    "CARD": r"\b(?:credit|debit|atm|bank) card\b|\bcard (?:no|number)\b|\bvisa\b|\bmastercard\b|\brupay\b|क्रेडिट|डेबिट",
+    "IBAN": r"\biban\b",
+    "NATIONAL_ID": r"\b(?:dni|nie|nif|nir|insee)\b|codice fiscale|s[ée]curit[ée] sociale|\bnational id\b",
 }
 _HINTS = {kind: re.compile(pattern, re.I) for kind, pattern in _HINTS.items()}
 
@@ -59,9 +62,47 @@ def _score_phone(match):
     return 0.7 if tidy else 0.2
 
 
+def _score_card(match):
+    value = match.group()
+    digits = re.sub(r"\D", "", value)
+    right_length = len(digits) == 16 or digits[:2] in ("34", "37") and len(digits) == 15
+    if digits[0] in "23456" and _luhn_ok(digits):
+        return 0.9 if right_length else 0.4
+    return 0.5 if len(digits) == 16 and len(value) == 19 else 0.1
+
+
+def _score_iban(match):
+    value = match.group().replace(" ", "").upper()
+    number = "".join(str(int(c, 36)) for c in value[4:] + value[:4])
+    return 0.95 if int(number) % 97 == 1 else 0.1
+
+
+def _score_national_id(match):
+    value = re.sub(r"[ -]", "", match.group()).upper()
+    if len(value) == 16:  # Italy: the shape alone is rare enough
+        good = True
+    elif len(value) == 15:  # France
+        good = 97 - int(value[:13]) % 97 == int(value[13:])
+    else:  # Spain
+        number = value[:-1].translate(str.maketrans("XYZ", "012"))
+        good = "TRWAGMYFPDXBNJZSQVHLCKE"[int(number) % 23] == value[-1]
+    return 0.9 if good else 0.1
+
+
+def _score_foreign_phone(match):
+    return 0.8 if 8 <= len(re.sub(r"\D", "", match.group())) <= 15 else 0.1
+
+
 def _score_upi(match):
     return 0.95 if match["bank"].lower() in _UPI_BANKS else 0.6
 
+
+_IBAN_LENGTHS = {
+    "AT": 20, "BE": 16, "BG": 22, "CH": 21, "CY": 28, "CZ": 24, "DE": 22, "DK": 18, "EE": 20, "ES": 24, "FI": 18,
+    "FR": 27, "GB": 22, "GR": 27, "HR": 21, "HU": 28, "IE": 22, "IS": 26, "IT": 27, "LI": 21, "LT": 20, "LU": 20,
+    "LV": 21, "MC": 27, "MT": 31, "NL": 18, "NO": 15, "PL": 28, "PT": 25, "RO": 24, "SE": 24, "SI": 19, "SK": 24,
+}
+_IBAN = "|".join(rf"{country}\d\d(?: ?[A-Z0-9]){{{size - 4}}}" for country, size in _IBAN_LENGTHS.items())
 
 # A group of exactly four digits right beside a match means a 16-digit card.
 _NO_CARD_BEFORE = r"(?<!(?<!\d)\d{4}[ -])"
@@ -87,6 +128,18 @@ _FINDERS = [
     ("PHONE", _score_phone, [
         r"(?<![\w+])(?P<prefix>(?:\+?91[ -]?|0)?)(?P<number>[6-9]\d(?:[ -]?\d){8})(?![\w@])",
     ]),
+    ("PHONE", _score_foreign_phone, [r"(?<![\w+])\+(?!91)\d{1,3}(?:[ .\-]?\(?\d{1,4}\)?){2,6}(?!\w)"]),
+    ("CARD", _score_card, [
+        r"(?<![\w+])\d{4}([ -])\d{4}\1\d{4}\1\d{4}(?!\w)",
+        r"(?<![\w+])\d{4}([ -])\d{6}\1\d{5}(?!\w)",
+        r"(?<![\w+])\d{13,19}(?!\w)",
+    ]),
+    ("IBAN", _score_iban, [rf"(?i)(?<!\w)(?:{_IBAN})(?!\w)"]),
+    ("NATIONAL_ID", _score_national_id, [
+        r"(?i)(?<!\w)(?:\d{8}|[XYZ]-?\d{7})-?[A-Z](?!\w)",
+        r"(?i)(?<!\w)[A-Z]{6}\d\d[A-EHLMPRST]\d\d[A-Z]\d{3}[A-Z](?!\w)",
+        r"(?<!\w)[12](?: ?\d\d){3} ?\d{3} ?\d{3} ?\d\d(?!\w)",
+    ]),
     ("PHONE", lambda match: 0.6, [r"(?<![\w+])0\d{2,4}[ -]\d{6,8}(?!\w)"]),
     ("UPI", _score_upi, [r"(?<![\w.\-])[\w.\-]{2,}@(?P<bank>[A-Za-z]{2,})(?![\w-])(?!\.\w)"]),
     ("EMAIL", lambda match: 0.95, [r"(?<![\w.+\-])[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)*\.[^\W\d_]{2,}"]),
@@ -98,10 +151,12 @@ _FINDERS = [
 _FINDERS = [(kind, score, [re.compile(p) for p in patterns]) for kind, score, patterns in _FINDERS]
 
 
-def find_ids(text):
+def find_ids(text, types=TYPES):
     cleaned = clean(text)
     found = []
     for kind, score, patterns in _FINDERS:
+        if kind not in types:
+            continue
         for pattern in patterns:
             for match in pattern.finditer(cleaned.text):
                 nearby = _nearby(kind, cleaned.text, *match.span())
@@ -147,6 +202,11 @@ _D = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1
       [8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]]
 _P = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],
       [9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]]
+
+
+def _luhn_ok(digits):
+    doubled = [int(d) * (1 + i % 2) for i, d in enumerate(reversed(digits))]
+    return sum(d - 9 if d > 9 else d for d in doubled) % 10 == 0
 
 
 def verhoeff_ok(digits):

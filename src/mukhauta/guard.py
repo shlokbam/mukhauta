@@ -1,16 +1,20 @@
 """Swap private data for labels before the AI, and back again for the user."""
+import json
 import re
 from dataclasses import replace
 
 from .clean import clean
 from .finders import find_ids, merge
 from .names import AllNames, find_introduced_names
+from .policy import load_policy
 from .store import MemoryStore
 from .tools import ToolError, ToolRules, from_json, hint, is_person_name, long_number, to_json, walk
-from .types import Finding, MaskResult
+from .types import Finding, MaskResult, days_ago
 
 # Also accepts the small changes a model makes when it repeats a label.
 _LABEL = re.compile(r"(?:<|&lt;)\s*([A-Z]+_\d+)\s*(?:>|&gt;)", re.I)
+
+_SURE = 0.75
 
 
 class MaskError(Exception):
@@ -18,10 +22,14 @@ class MaskError(Exception):
 
 
 class Guard:
-    def __init__(self, name_finder=None, store=None, tools=None):
-        self._find_names = name_finder or AllNames()
+    def __init__(self, name_finder=None, store=None, tools=None, policy="dpdp"):
+        self.policy = load_policy(policy)
+        if "NAME" not in self.policy.find:
+            self._find_names = None
+        else:
+            self._find_names = name_finder or AllNames()
         self._store = store or MemoryStore()
-        self._rules = ToolRules(tools or {})
+        self._rules = self.policy.tools if tools is None else ToolRules(tools, self.policy.find)
 
     def mask(self, text, *, user, chat):
         _check(text, user, chat)
@@ -31,7 +39,7 @@ class Guard:
         """Swap everything private in the text for labels."""
         prefix = hint(key)
         findings = _without_prefix(self._find(prefix + text), len(prefix))
-        if text and is_person_name(key):
+        if text and self._find_names and is_person_name(key):
             findings = merge([*findings, Finding("NAME", 0, len(text), 0.9, "field name")])
         labels = self._labels(text, findings, user, chat)
         self._store.record(user, "masked", [(label, f.type, f.why) for f, label in zip(findings, labels)])
@@ -111,7 +119,7 @@ class Guard:
             pieces = [(*m.span(), m[1].upper(), real[m[1].upper()]) for m in typed if m[1].upper() in real]
             # The AI may also write a raw ID that it learned somewhere else.
             prefix = hint(key)
-            raw = [f for f in _without_prefix(find_ids(prefix + text), len(prefix))
+            raw = [f for f in _without_prefix(find_ids(prefix + text, self.policy.find), len(prefix))
                    if not any(f.start < m.end() and m.start() < f.end for m in typed)]
             for f, label in zip(raw, self._labels(text, raw, user, chat) if raw else []):
                 pieces.append((f.start, f.end, label, text[f.start:f.end]))
@@ -142,13 +150,26 @@ class Guard:
 
     def delete(self, user):
         """Forget this user everywhere the store can reach. Returns a receipt."""
-        return self._store.delete(user)
+        return self._store.delete(user, keep_log=self.policy.keep_log_after_delete)
+
+    def export(self, user):
+        """The user's own data and history as JSON. Give it only to them."""
+        return json.dumps({"data": self.my_data(user), "history": self.history(user)}, ensure_ascii=False, indent=2)
+
+    def clean_up(self):
+        """Remove what the policy says is too old. Run it once a day."""
+        return self._store.clean_up(days_ago(self.policy.keep_values_days), days_ago(self.policy.keep_log_days))
 
     def _find(self, text):
         # A label typed by the user is masked like any other value, so it can
         # never be swapped for real data on the way back.
         typed = [Finding("TEXT", *m.span(), 1.0, "looks like one of our labels") for m in _LABEL.finditer(text)]
-        return merge([*typed, *find_ids(text), *find_introduced_names(text), *self._find_names(text)])
+        found = find_ids(text, self.policy.find)
+        if self._find_names:
+            found += [*find_introduced_names(text), *self._find_names(text)]
+        if self.policy.when_unsure == "leave":
+            found = [f for f in found if f.score >= _SURE]
+        return merge([*typed, *found])
 
 
 def _or_stop(work):
@@ -192,7 +213,9 @@ def _normal(kind, value):
     if kind == "AADHAAR":
         return re.sub(r"\D", "", value)
     if kind == "PHONE":
-        return re.sub(r"\D", "", value)[-10:]
-    if kind == "PAN":
+        digits = re.sub(r"\D", "", value)
+        # Two countries can share the last ten digits.
+        return digits[-10:] if value[0] != "+" or digits.startswith("91") else "+" + digits
+    if kind in ("PAN", "CARD", "IBAN", "NATIONAL_ID"):
         return re.sub(r"[ -]", "", value).upper()
     return " ".join(value.casefold().split())

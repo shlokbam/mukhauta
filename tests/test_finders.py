@@ -59,8 +59,44 @@ def test_order_nearby_does_not_hide_a_phone():
     assert found("about my order, call 9876543210") == [("PHONE", "9876543210")]
 
 
-def test_card_number_is_not_cut_into_an_aadhaar():
-    assert found("4111 1111 1111 1111") == []
+@pytest.mark.parametrize("value", ["4111 1111 1111 1111", "4111111111111111", "5555-5555-5555-4444", "3782 822463 10005"])
+def test_card(value):
+    assert found(f"it is {value} ok") == [("CARD", value)]
+
+
+def test_mistyped_card_needs_the_shape_or_a_hint():
+    assert found("it is 4111 1111 1111 1112") == [("CARD", "4111 1111 1111 1112")]
+    assert found("credit card 4111111111111112") == [("CARD", "4111111111111112")]
+    assert found("serial 4111111111111112") == []
+
+
+def test_types_limits_the_search():
+    text = "aadhaar 9999 9999 0019 pan ABCPE1234F"
+    assert [f.type for f in find_ids(text, {"PAN"})] == ["PAN"]
+
+
+@pytest.mark.parametrize("value", [
+    "DE89 3704 0044 0532 0130 00", "DE89370400440532013000", "GB82 WEST 1234 5698 7654 32", "fr1420041010050500013m02606",
+])
+def test_iban(value):
+    assert [(f.type, f"it is {value} PLEASE"[f.start:f.end]) for f in find_ids(f"it is {value} PLEASE", {"IBAN"})] == [
+        ("IBAN", value)]
+
+
+@pytest.mark.parametrize("value", ["12345678Z", "12345678-Z", "X1234567L", "RSSMRA85T10A562S", "2 55 08 14 168 025 38"])
+def test_european_national_ids(value):
+    text = f"it is {value}, ok"
+    assert [text[f.start:f.end] for f in find_ids(text, {"NATIONAL_ID"})] == [value]
+
+
+def test_wrong_check_letter_needs_a_hint():
+    assert find_ids("it is 12345678A", {"NATIONAL_ID"}) == []
+    assert len(find_ids("mi DNI 12345678A", {"NATIONAL_ID"})) == 1
+
+
+@pytest.mark.parametrize("value", ["+33 6 12 34 56 78", "+49 1512 3456789", "+1 (415) 555-0132", "+447911123456"])
+def test_foreign_phone(value):
+    assert found(f"call me: {value}.") == [("PHONE", value)]
 
 
 @pytest.mark.parametrize("value", ["ABCPE1234F", "ABCDE1234F", "abcpe1234f", "ABCPE 1234 F", "ABCPE-1234-F"])

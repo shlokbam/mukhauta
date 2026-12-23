@@ -1,0 +1,20 @@
+# India. A starting point for the Digital Personal Data Protection Act, 2023.
+# It helps with some duties. It does not make a company compliant by itself.
+name: dpdp
+
+find: [AADHAAR, PAN, PHONE, UPI, EMAIL, CARD, NAME]
+
+# Tools that are not listed here see labels only. Example:
+#   check_loan: [PAN]        real PAN in any argument
+#   send_sms: {to: [PHONE]}  real number in "to" only
+tools: {}
+
+when_unsure: mask
+
+# Rule 8(3) of the DPDP Rules, 2025 asks for some data and logs to be kept for
+# at least a year. Lawyers differ on how widely it applies, so check yours.
+keep_log_days: 365
+keep_values_days: null      # null: until the user asks for deletion
+
+# The lines that stay hold no values, and nothing links them to the user.
+keep_log_after_delete: true

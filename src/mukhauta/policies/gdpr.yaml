@@ -1,0 +1,17 @@
+# Europe. A starting point for the GDPR.
+# It helps with some duties. It does not make a company compliant by itself.
+# National IDs: Spain (DNI, NIE), Italy (codice fiscale) and France (NIR) only.
+name: gdpr
+
+find: [IBAN, NATIONAL_ID, PHONE, EMAIL, CARD, NAME]
+
+tools: {}
+
+when_unsure: mask
+
+# The GDPR sets no fixed period: keep things no longer than you need them.
+# These numbers are our suggestion, not the law's.
+keep_log_days: 180
+keep_values_days: 90
+
+keep_log_after_delete: false

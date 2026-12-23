@@ -2,7 +2,7 @@
 import json
 import re
 
-TYPES = frozenset({"AADHAAR", "PAN", "PHONE", "UPI", "EMAIL", "NAME"})
+from .types import TYPES, PolicyError
 
 _PERSON_WORDS = set(
     "full first middle last sur legal customer user holder account applicant borrower coapplicant father fathers mother "
@@ -18,15 +18,16 @@ class ToolError(Exception):
 class ToolRules:
     """{"tool": ["PAN"]} for all arguments, {"tool": {"pan": ["PAN"]}} for one."""
 
-    def __init__(self, rules):
+    def __init__(self, rules, find=TYPES):
         if not isinstance(rules, dict):
-            raise ValueError("tools must be a dictionary of tool names and rules")
+            raise PolicyError("tools must be a dictionary of tool names and rules")
         self._rules = {}
         for tool, rule in rules.items():
             by_argument = rule if isinstance(rule, dict) else {None: rule}
             for allowed in by_argument.values():
-                if not isinstance(allowed, (list, tuple, set, frozenset)) or not TYPES.issuperset(allowed):
-                    raise ValueError(f"the rule for {tool} must list types from: {', '.join(sorted(TYPES))}")
+                if not isinstance(allowed, (list, tuple, set, frozenset)) or not find.issuperset(allowed):
+                    raise PolicyError(f"the rule for {tool} is {allowed!r}, but it must list types that this policy "
+                                      f"finds: {', '.join(sorted(find))}")
             self._rules[tool] = {argument: frozenset(allowed) for argument, allowed in by_argument.items()}
 
     def allowed(self, tool, argument):

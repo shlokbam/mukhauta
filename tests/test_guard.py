@@ -103,3 +103,7 @@ def test_printing_objects_never_shows_values(guard):
     result = guard.mask("pan ABCPE1234F", **ME)
     for thing in (result, guard, guard._store):
         assert "ABCPE1234F" not in repr(thing)
+
+
+def test_numbers_from_two_countries_never_share_a_label(guard):
+    assert guard.mask("+91 9876543210 and +1 987 654 3210", **ME).text == "<PHONE_1> and <PHONE_2>"

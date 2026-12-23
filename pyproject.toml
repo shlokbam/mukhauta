@@ -15,6 +15,7 @@ dependencies = [
     "huggingface-hub",
     "onnxruntime",
     "presidio-analyzer>=2.2.366,<3",
+    "pyyaml>=6",
     # Newer versions of these two break gliner 0.2.30.
     "torch>=2.6,<2.9",
     "transformers>=4.51,<5",

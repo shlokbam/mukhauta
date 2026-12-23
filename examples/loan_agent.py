@@ -2,9 +2,11 @@
 
 Run: python examples/loan_agent.py
 """
+from pathlib import Path
+
 from mukhauta import Guard
 
-guard = Guard(tools={"check_loan": ["PAN"], "web_search": []})
+guard = Guard(policy=Path(__file__).with_name("my_bank.yaml"))
 me = {"user": "demo", "chat": "1"}
 
 

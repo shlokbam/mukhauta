@@ -15,3 +15,4 @@ Run with `python eval/run.py -v`. All data is made up. "Caught" means the whole 
 - Mac (ARM) and GitHub's Linux machines (x86) catch exactly the same values.
 - Delay on an Apple silicon Mac with 8 GB, using 2 cores: about 2 ms in English, 115 ms for a short Hindi message, 2 seconds for 400 Hindi words. The vault adds about 1 ms. The whole engine needs about 1.3 GB of memory.
 - Known gaps: some single first names, and a mistyped Aadhaar when the word "aadhaar" comes much later.
+- These sets test Indian data only. Cards and European IDs have unit tests but no measured score yet.

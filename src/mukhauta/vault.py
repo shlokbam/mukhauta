@@ -12,12 +12,13 @@ import os
 import secrets
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from .types import now
 
 _KEYS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB NOT NULL);
@@ -28,6 +29,9 @@ CREATE TABLE IF NOT EXISTS items (
     ref TEXT NOT NULL, chat BLOB NOT NULL, label TEXT NOT NULL, type TEXT NOT NULL,
     fingerprint BLOB NOT NULL, value BLOB NOT NULL, added TEXT NOT NULL,
     PRIMARY KEY (ref, chat, label), UNIQUE (ref, chat, fingerprint));
+CREATE TABLE IF NOT EXISTS counts (
+    ref TEXT NOT NULL, chat BLOB NOT NULL, type TEXT NOT NULL, last INTEGER NOT NULL,
+    PRIMARY KEY (ref, chat, type));
 CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY, time TEXT NOT NULL, ref TEXT NOT NULL,
     action TEXT NOT NULL, label TEXT NOT NULL, type TEXT NOT NULL, why TEXT NOT NULL);
@@ -73,12 +77,14 @@ class Vault:
         if row:
             return row[0]
         [count] = db.execute(
-            "SELECT count(*) FROM items WHERE ref = ? AND chat = ? AND type = ?", (person.ref, room, kind)
+            # Kept apart from the items, so a removed label's number is never used again.
+            "INSERT INTO counts VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET last = last + 1 RETURNING last",
+            (person.ref, room, kind),
         ).fetchone()
-        label = f"{kind}_{count + 1}"
+        label = f"{kind}_{count}"
         locked = person.lock(value, room, label)
         db.execute("INSERT INTO items VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   (person.ref, room, label, kind, fingerprint, locked, _now()))
+                   (person.ref, room, label, kind, fingerprint, locked, now()))
         return label
 
     def values_of(self, user, chat, labels):
@@ -102,7 +108,7 @@ class Vault:
             if person and entries:
                 with _change(self._vault) as db:
                     db.executemany("INSERT INTO log (time, ref, action, label, type, why) VALUES (?, ?, ?, ?, ?, ?)",
-                                   [(_now(), person.ref, action, *entry) for entry in entries])
+                                   [(now(), person.ref, action, *entry) for entry in entries])
 
     def my_data(self, user):
         with self._mutex:
@@ -119,10 +125,17 @@ class Vault:
                 "SELECT time, action, label, type, why FROM log WHERE ref = ? ORDER BY id", (person.ref,))
             return [dict(zip(("time", "action", "label", "type", "why"), row)) for row in rows or []]
 
-    def delete(self, user):
+    def clean_up(self, values_before, log_before):
+        """Remove what is older than these times. Label numbers are not reused."""
+        with self._mutex, _change(self._vault) as db:
+            # A time of None compares as unknown, so nothing is removed.
+            return {"values": db.execute("DELETE FROM items WHERE added < ?", (values_before,)).rowcount,
+                    "log_entries": db.execute("DELETE FROM log WHERE time < ?", (log_before,)).rowcount}
+
+    def delete(self, user, keep_log=False):
         """Destroy the user's key, then remove their rows. Returns a receipt."""
         with self._mutex:
-            receipt = {"deleted_at": _now(), "key_destroyed": False, "values": 0, "log_entries": 0}
+            receipt = {"deleted_at": now(), "key_destroyed": False, "values": 0, "log_entries": 0}
             who = self._who(user)
             with _change(self._keys) as db:
                 row = db.execute("SELECT ref FROM users WHERE who = ?", (who,)).fetchone()
@@ -133,7 +146,9 @@ class Vault:
             receipt["key_destroyed"] = True
             with _change(self._vault) as db:
                 receipt["values"] = db.execute("DELETE FROM items WHERE ref = ?", row).rowcount
-                receipt["log_entries"] = db.execute("DELETE FROM log WHERE ref = ?", row).rowcount
+                db.execute("DELETE FROM counts WHERE ref = ?", row)
+                if not keep_log:
+                    receipt["log_entries"] = db.execute("DELETE FROM log WHERE ref = ?", row).rowcount
             return receipt
 
     def backup(self, folder):
@@ -242,7 +257,3 @@ def _change(db):
         db.execute("ROLLBACK")
         raise
     db.execute("COMMIT")
-
-
-def _now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")

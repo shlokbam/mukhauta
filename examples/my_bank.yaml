@@ -1,0 +1,7 @@
+# A company's own rules: everything from the India pack, plus these lines.
+extends: dpdp
+name: my-bank
+
+tools:
+  check_loan: [PAN]
+  web_search: []
