@@ -11,6 +11,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/ui/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: web/ui
       - run: pip install "torch==2.8.0" --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[web]" pytest
       - run: python -m mukhauta.models

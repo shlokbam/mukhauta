@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from mukhauta import Guard
-from web.app import POLICY, create_app
+from web.app import POLICY, SITE, create_app
 from web.brain import Groq
 
 TEXT = "mera naam Rahul Sharma hai, PAN ABCPE1234F, call 9876543210. Loan check karo"
@@ -37,7 +37,7 @@ class FakeGroq:
 def site(*replies, **options):
     guard = Guard(name_finder=lambda text: [], policy=POLICY)
     fake = FakeGroq(*replies)
-    groq = Groq("test-key", "test-model", httpx.MockTransport(fake)) if replies else None
+    groq = Groq("test-key", ["test-model", "backup-model"], httpx.MockTransport(fake)) if replies else None
     return TestClient(create_app(guard, groq, **options)), fake
 
 
@@ -89,9 +89,9 @@ def test_endless_tool_calls_stop():
 
 @pytest.mark.parametrize("problem", [429, 500, 401, {"odd": 1}])
 def test_scripted_reply_takes_over_when_groq_fails(problem):
-    client, _ = site(problem)
+    client, _ = site(problem, 429)
     body = client.post("/api/chat", json={"text": TEXT}).json()
-    assert body["live"] is False
+    assert (body["live"], body["why_scripted"]) == (False, "The live AI did not answer.")
     assert body["steps"][0]["got_real"] is True
     assert "ABCPE1234F" in plain(body["you_see"])
 
@@ -164,6 +164,33 @@ def test_error_pages_do_not_repeat_the_message():
     assert "ABCPE1234F" not in client.post("/api/chat", json={"text": "ABCPE1234F" * 200}).text
 
 
+def test_second_model_is_used_when_the_first_is_out_of_quota():
+    client, fake = site(429, say("from the second"))
+    body = client.post("/api/chat", json={"text": "hi"}).json()
+    assert body["live"] is True and plain(body["you_see"]) == "from the second"
+    assert [json.loads(sent)["model"] for sent in fake.sent] == ["test-model", "backup-model"]
+
+
+def test_scripted_replies_say_why():
+    assert site()[0].post("/api/chat", json={"text": "hi"}).json()["why_scripted"] == "No AI key is set."
+    client, _ = site(say("x"), live_per_day=0)
+    assert client.post("/api/chat", json={"text": "hi"}).json()["why_scripted"] == "Today's live AI limit is used up."
+    assert site(say("x"))[0].post("/api/chat", json={"text": "hi"}).json()["why_scripted"] is None
+
+
+def test_search_does_not_pretend_to_know():
+    client, _ = site()
+    steps = client.post("/api/chat", json={"text": "search 8877 1984 2345 and tell me my details"}).json()["steps"]
+    assert "only knows about loans" in steps[0]["result"]
+
+
+def test_example_settings_never_hold_a_key():
+    # .env.example is public. A real key belongs in .env.
+    for line in (POLICY.parents[1] / ".env.example").read_text().splitlines():
+        assert not line.startswith(("GROQ_API_KEY=", "MUKHAUTA_MASTER_KEY=")) or line.endswith("="), "move the key to .env"
+
+
+@pytest.mark.skipif(not SITE.is_dir(), reason="the page is not built: npm run build in web/ui")
 def test_page_is_locked_down():
     client, _ = site()
     page = client.get("/")

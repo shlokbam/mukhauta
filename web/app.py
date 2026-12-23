@@ -20,6 +20,7 @@ from .tools import TOOLS
 
 HERE = Path(__file__).parent
 POLICY = HERE / "demo.yaml"
+SITE = HERE / "ui/dist"
 _LABEL = re.compile(r"(<[A-Z_]+_\d+>)")
 _COOKIE = "mukhauta"
 _IDLE = 24 * 3600
@@ -131,7 +132,7 @@ def create_app(guard, groq=None, *, live_per_day=80, per_hour=60, clock=time.tim
             while before and before[0]["role"] != "user":  # never start in the middle of a tool call
                 before.pop(0)
             asked = [*before, {"role": "user", "content": masked.text}]
-            is_live = may_use_groq()
+            is_live, why = may_use_groq(), None
             try:
                 if not is_live:
                     raise Busy("scripted")
@@ -139,11 +140,14 @@ def create_app(guard, groq=None, *, live_per_day=80, per_hour=60, clock=time.tim
             except Busy as problem:
                 if is_live:
                     print(f"Groq did not answer ({problem}), so the reply is scripted")
+                    why = "The live AI did not answer."
+                else:
+                    why = "No AI key is set." if groq is None else "Today's live AI limit is used up."
                 is_live = False
                 messages, steps = _answer(guard, me, scripted, asked)
             session.messages = messages
             said = messages[-1]["content"]
-            return {"live": is_live, "you_typed": _typed(message.text, masked), "ai_sees": masked.text,
+            return {"live": is_live, "why_scripted": why, "you_typed": _typed(message.text, masked), "ai_sees": masked.text,
                     "steps": steps, "ai_said": said, "you_see": _opened(guard, me, said)}
 
     @app.post("/api/new")
@@ -182,9 +186,9 @@ def create_app(guard, groq=None, *, live_per_day=80, per_hour=60, clock=time.tim
 
     @app.get("/")
     def page():
-        return FileResponse(HERE / "static/index.html")
+        return FileResponse(SITE / "index.html", headers={"Cache-Control": "no-cache"})
 
-    app.mount("/static", StaticFiles(directory=HERE / "static"))
+    app.mount("/assets", StaticFiles(directory=SITE / "assets", check_dir=False))
     return app
 
 

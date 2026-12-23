@@ -3,6 +3,9 @@ import os
 from pathlib import Path
 from threading import Lock
 
+# Free Groq accounts get about 100 requests a day for each model.
+MODELS = "openai/gpt-oss-20b,openai/gpt-oss-120b"
+
 
 def read_env(path):
     if path.is_file():
@@ -26,6 +29,10 @@ def one_at_a_time(find):
 def main():
     root = Path(__file__).parents[1]
     read_env(root / ".env")
+    if "GROQ_API_KEY=gsk_" in (root / ".env.example").read_text():
+        raise SystemExit("Your key is in .env.example, which is public. Move it to .env, then start again.")
+    if not (root / "web/ui/dist/index.html").is_file():
+        raise SystemExit("The page is not built yet. Run: npm --prefix web/ui install && npm --prefix web/ui run build")
     os.environ.setdefault("OMP_NUM_THREADS", "2")
 
     import uvicorn
@@ -42,10 +49,11 @@ def main():
     print("Loading the name models. This takes about 10 seconds...")
     store = Vault(env("DATA_FOLDER") or root / ".data", master) if master else None
     guard = Guard(name_finder=one_at_a_time(AllNames()), policy=POLICY, store=store)
-    groq = Groq(key, env("GROQ_MODEL") or "openai/gpt-oss-20b") if key else None
-    print("AI:", "Groq" if groq else "scripted replies (no GROQ_API_KEY in .env)")
+    groq = Groq(key, [m.strip() for m in (env("GROQ_MODELS") or MODELS).split(",")]) if key else None
+    print("AI:", "Groq, live" if groq else "scripted replies (no GROQ_API_KEY in .env)")
     print("Data:", "encrypted vault" if master else "in memory only, gone when the site stops")
-    app = create_app(guard, groq, live_per_day=int(env("LIVE_PER_DAY") or 80))
+    app = create_app(guard, groq, live_per_day=int(env("LIVE_PER_DAY") or 180))
+    print(f"Open http://localhost:{env('PORT') or 8000}")
     uvicorn.run(app, host=env("HOST") or "127.0.0.1", port=int(env("PORT") or 8000), log_level="warning")
 
 
