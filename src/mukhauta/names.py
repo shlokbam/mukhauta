@@ -88,26 +88,35 @@ _HINDI_NOT_NAMES = set(
 class HindiNames:
     """Names in Hindi script, found by a small multilingual model on this machine."""
 
+    # From 0.1 to 0.6 gave the same result there. See eval/hindi_cutoff.py.
     # Chosen on templates.txt and holdout.txt, then checked on hindi.txt.
-    _CUTOFF = 0.1
+    _CUTOFF = 0.3
     # The model ignores the end of a long text and is weaker on long pieces, so
     # it reads one sentence at a time, and long sentences in overlapping parts.
     _WORDS, _OVERLAP = 30, 8
 
-    def __init__(self, folder=None):
+    def __init__(self, folder=None, threads=2):
         from .models import hindi_folder
 
         try:
             folder = Path(folder or hindi_folder())
-            ready = (folder / "onnx/model_int8.onnx").exists()
+            ready = (folder / "onnx/model_fp16.onnx").exists()
         except OSError:
             ready = False
         if not ready:
             raise RuntimeError("The Hindi name model is not installed. Run: python -m mukhauta.models")
+        import onnxruntime
         from gliner import GLiNER
 
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = threads  # otherwise it takes every core
+
         self._model = GLiNER.from_pretrained(
-            str(folder), load_onnx_model=True, load_tokenizer=True, onnx_model_file="onnx/model_int8.onnx"
+            str(folder),
+            load_onnx_model=True,
+            load_tokenizer=True,
+            onnx_model_file="onnx/model_fp16.onnx",
+            session_options=options,
         )
         self._model.data_processor.words_splitter = _split_words
 
@@ -123,7 +132,7 @@ class HindiNames:
                 for r in people:
                     name = _trim(text, start + r["start"], start + r["end"], _HINDI_WORD, _HINDI_NOT_NAMES)
                     if name and _HINDI_LETTER.search(text, *name):
-                        found.append(Finding("NAME", *name, 0.6))
+                        found.append(Finding("NAME", *name, round(r["score"], 2)))
         return sorted(set(found), key=lambda f: f.start)
 
 
