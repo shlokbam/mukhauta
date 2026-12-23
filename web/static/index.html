@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mukhauta</title>
+<meta name="description" content="Chat with an AI and see exactly what it sees. Your private details stay on your side.">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/" aria-label="Mukhauta, home"><span lang="hi">मुखौटा</span> mukhauta</a>
+  <nav aria-label="Pages">
+    <button type="button" id="show-chat" aria-current="page">Chat</button>
+    <button type="button" id="show-data">My data</button>
+    <button type="button" id="new-chat">New chat</button>
+  </nav>
+</header>
+
+<main id="chat">
+  <div class="heads"><h2>What you see</h2><h2>What the AI sees</h2></div>
+  <section id="welcome">
+    <svg class="face" viewBox="0 30 600 570" role="img" aria-label="A face that is plain on your side and wears a mask on the AI's side">
+<path d="M300 190Q150 190 128 300Q112 420 190 520Q250 590 300 594Z" fill="#b9774a"/>
+<path d="M300 176Q138 172 122 330Q150 262 214 246Q262 236 300 240Z" fill="#2a1410"/>
+<path d="M156 344Q206 318 262 340" fill="none" stroke="#2a1410" stroke-width="9" stroke-linecap="round"/>
+<path d="M164 382Q212 346 264 382Q212 408 164 382Z" fill="#fff"/><circle cx="214" cy="378" r="17" fill="#2a1410"/>
+<path d="M300 380V470Q276 474 272 460" fill="none" stroke="#8a5230" stroke-width="7" stroke-linecap="round"/>
+<path d="M300 526Q258 530 236 510" fill="none" stroke="#6d2f22" stroke-width="9" stroke-linecap="round"/>
+<path d="M300 40Q332 110 300 190Z" fill="#e8622c"/><g transform="rotate(13 300 340)"><path d="M300 40Q332 110 300 190Q268 110 300 40Z" fill="#ffc93c"/><circle cx="300" cy="106" r="10" fill="#0f6e6e"/></g><g transform="rotate(26 300 340)"><path d="M300 40Q332 110 300 190Q268 110 300 40Z" fill="#e8622c"/><circle cx="300" cy="106" r="10" fill="#fff"/></g><g transform="rotate(39 300 340)"><path d="M300 40Q332 110 300 190Q268 110 300 40Z" fill="#ffc93c"/><circle cx="300" cy="106" r="10" fill="#0f6e6e"/></g><g transform="rotate(52 300 340)"><path d="M300 40Q332 110 300 190Q268 110 300 40Z" fill="#e8622c"/><circle cx="300" cy="106" r="10" fill="#fff"/></g><g transform="rotate(65 300 340)"><path d="M300 40Q332 110 300 190Q268 110 300 40Z" fill="#ffc93c"/><circle cx="300" cy="106" r="10" fill="#0f6e6e"/></g><g transform="rotate(78 300 340)"><path d="M300 40Q332 110 300 190Q268 110 300 40Z" fill="#e8622c"/><circle cx="300" cy="106" r="10" fill="#fff"/></g>
+<path d="M300 170Q400 170 490 250L470 300H300Z" fill="#0f6e6e"/>
+<g fill="#fff"><circle cx="336" cy="198" r="8"/><circle cx="372" cy="206" r="8"/><circle cx="406" cy="220" r="8"/><circle cx="438" cy="238" r="8"/><circle cx="466" cy="260" r="8"/></g>
+<path d="M300 242Q400 246 470 285Q488 420 410 520Q350 590 300 594Z" fill="#ffc93c"/>
+<path d="M300 190Q325 235 300 290Z" fill="#d7263d"/>
+<path d="M442 372Q388 318 324 382Q388 420 442 372Z" fill="#fff"/><circle cx="381" cy="372" r="24" fill="#3b0614"/>
+<path d="M450 368Q388 308 320 382" fill="none" stroke="#3b0614" stroke-width="9" stroke-linecap="round"/><path d="M448 332Q392 282 328 330" fill="none" stroke="#3b0614" stroke-width="13" stroke-linecap="round"/>
+<circle cx="412" cy="452" r="26" fill="#e8622c"/><circle cx="412" cy="452" r="11" fill="#fff"/><circle cx="482" cy="420" r="18" fill="none" stroke="#ffc93c" stroke-width="8"/>
+<path d="M300 380V448Q328 452 330 466Q315 478 300 472Z" fill="#d98a12"/>
+<path d="M300 488Q350 462 404 496Q430 504 440 484Q424 530 370 512Q330 500 300 502Z" fill="#3b0614"/><path d="M300 516Q320 516 338 524Q320 538 300 538Z" fill="#d7263d"/>
+</svg>
+    <div class="you"><h1>You type private details.</h1><p>Your PAN, your phone number, your name. Write in English, Hinglish or Hindi.</p></div>
+    <div class="ai"><h1>The AI gets labels.</h1><p>It still answers you, checks your loan and searches the web. It never learns who you are.</p></div>
+  </section>
+  <div id="log" role="log" aria-live="polite"></div>
+</main>
+
+<form id="composer">
+  <div id="samples" aria-label="Sample messages"></div>
+  <div class="write">
+    <label class="hide" for="text">Your message</label>
+    <textarea id="text" rows="2" maxlength="1000" placeholder="Type a message, or pick a sample above"></textarea>
+    <button type="submit" id="send">Send</button>
+  </div>
+  <p id="note" role="status">This is a public demo. Use made-up details only.</p>
+</form>
+
+<main id="data" hidden>
+  <div class="heads"><h2>What we hold about you</h2><h2>What was done with it</h2></div>
+  <div class="columns">
+    <section class="you">
+      <div id="mine"></div>
+      <div class="actions" id="actions">
+        <a class="button" href="/api/me/export" download="my-data.json">Download my data</a>
+        <button type="button" class="danger" id="delete">Delete my data</button>
+      </div>
+      <div class="actions" id="confirm" hidden>
+        <p>This removes your details, your chat and this history. It cannot be undone.</p>
+        <button type="button" class="danger" id="delete-yes">Yes, delete my data</button>
+        <button type="button" id="delete-no">Keep my data</button>
+      </div>
+      <p id="receipt" role="status"></p>
+    </section>
+    <section class="ai"><p class="quiet">This history never contains a real value.</p><ol id="history"></ol></section>
+  </div>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

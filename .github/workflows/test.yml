@@ -12,7 +12,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install "torch==2.8.0" --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e . pytest
+      - run: pip install -e ".[web]" pytest
       - run: python -m mukhauta.models
       - run: python -m pytest -q
       - run: python eval/run.py -v

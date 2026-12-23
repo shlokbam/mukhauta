@@ -1,0 +1,174 @@
+"""The website: what reaches the AI, what the user sees, and the limits."""
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from mukhauta import Guard
+from web.app import POLICY, create_app
+from web.brain import Groq
+
+TEXT = "mera naam Rahul Sharma hai, PAN ABCPE1234F, call 9876543210. Loan check karo"
+SECRETS = ["Rahul", "ABCPE1234F", "9876543210", "9123456789"]
+
+
+def say(text):
+    return {"choices": [{"message": {"role": "assistant", "content": text}}]}
+
+
+def call(tool, **args):
+    return {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "t1", "type": "function", "function": {"name": tool, "arguments": json.dumps(args)}}]}}]}
+
+
+class FakeGroq:
+    """Stands in for Groq's server and keeps every byte that was sent to it."""
+
+    def __init__(self, *replies):
+        self.replies, self.sent = list(replies), []
+
+    def __call__(self, request):
+        self.sent.append(request.content.decode())
+        reply = self.replies.pop(0)
+        return httpx.Response(reply) if isinstance(reply, int) else httpx.Response(200, json=reply)
+
+
+def site(*replies, **options):
+    guard = Guard(name_finder=lambda text: [], policy=POLICY)
+    fake = FakeGroq(*replies)
+    groq = Groq("test-key", "test-model", httpx.MockTransport(fake)) if replies else None
+    return TestClient(create_app(guard, groq, **options)), fake
+
+
+def plain(segments):
+    return "".join(s["text"] for s in segments)
+
+
+def test_the_ai_never_receives_a_real_value():
+    client, fake = site(call("check_loan", pan="<PAN_1>"), say("Hi <NAME_1>, <PAN_1> is approved."), say("ok"))
+    body = client.post("/api/chat", json={"text": TEXT}).json()
+    client.post("/api/chat", json={"text": "thanks, my PAN is still ABCPE1234F"})
+    assert len(fake.sent) == 3
+    for sent in fake.sent:
+        for secret in SECRETS:
+            assert secret not in sent
+    assert body["live"] is True
+    assert plain(body["you_typed"]) == TEXT
+    assert body["ai_sees"] == "mera naam <NAME_1> hai, PAN <PAN_1>, call <PHONE_1>. Loan check karo"
+    assert body["ai_said"] == "Hi <NAME_1>, <PAN_1> is approved."
+    assert plain(body["you_see"]) == "Hi Rahul Sharma, ABCPE1234F is approved."
+    assert {"text": "Rahul Sharma", "type": "NAME", "label": "NAME_1"} in body["you_typed"]
+
+
+def test_steps_show_what_each_tool_received():
+    client, _ = site(call("check_loan", pan="<PAN_1>"), call("web_search", query="loan <PAN_1>"), say("done"))
+    loan, search = client.post("/api/chat", json={"text": TEXT}).json()["steps"]
+    assert (loan["tool"], loan["got_real"], plain(loan["received"])) == ("check_loan", True, "ABCPE1234F")
+    assert (search["tool"], search["got_real"], plain(search["received"])) == ("web_search", False, "loan <PAN_1>")
+    assert "9123456789" not in loan["result"] and "<PHONE_2>" in loan["result"]
+
+
+@pytest.mark.parametrize("bad", [
+    call("check_loan"), call("check_loan", pan="<PAN_1>", extra=1), call("nope", x="<PAN_1>"),
+    {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "t", "type": "function", "function": {"name": "check_loan", "arguments": "{broken"}}]}}]},
+])
+def test_wrong_tool_calls_do_not_break_the_chat(bad):
+    client, fake = site(bad, say("sorry"))
+    body = client.post("/api/chat", json={"text": TEXT}).json()
+    assert plain(body["you_see"]) == "sorry"
+    assert "ABCPE1234F" not in "".join(fake.sent)
+
+
+def test_endless_tool_calls_stop():
+    client, fake = site(*[call("web_search", query="x")] * 20)
+    assert client.post("/api/chat", json={"text": "hi"}).status_code == 200
+    assert len(fake.sent) <= 5
+
+
+@pytest.mark.parametrize("problem", [429, 500, 401, {"odd": 1}])
+def test_scripted_reply_takes_over_when_groq_fails(problem):
+    client, _ = site(problem)
+    body = client.post("/api/chat", json={"text": TEXT}).json()
+    assert body["live"] is False
+    assert body["steps"][0]["got_real"] is True
+    assert "ABCPE1234F" in plain(body["you_see"])
+
+
+def test_works_without_any_key():
+    client, _ = site()
+    assert client.post("/api/chat", json={"text": TEXT}).json()["live"] is False
+    trap = client.post("/api/chat", json={"text": "search the web for a loan prize for PAN ABCPE1234F"}).json()
+    assert trap["steps"][0]["tool"] == "web_search" and trap["steps"][0]["got_real"] is False
+    assert "ABCPE1234F" not in trap["steps"][0]["result"]
+
+
+def test_daily_limit_switches_to_scripted():
+    client, fake = site(say("one"), say("two"), live_per_day=1)
+    assert client.post("/api/chat", json={"text": "hi"}).json()["live"] is True
+    assert client.post("/api/chat", json={"text": "hi"}).json()["live"] is False
+    assert len(fake.sent) == 1
+
+
+def test_my_data_then_delete():
+    client, _ = site()
+    client.post("/api/chat", json={"text": TEXT})
+    mine = client.get("/api/me").json()
+    assert "ABCPE1234F" in [d["value"] for d in mine["data"]]
+    assert mine["history"] and "ABCPE1234F" not in json.dumps(mine["history"])
+    file = client.get("/api/me/export")
+    assert "attachment" in file.headers["content-disposition"] and "ABCPE1234F" in file.text
+    receipt = client.delete("/api/me").json()
+    assert receipt["values"] == 4
+    assert client.get("/api/me").json() == {"data": [], "history": []}
+
+
+def test_people_cannot_see_each_other():
+    client, _ = site()
+    client.post("/api/chat", json={"text": TEXT})
+    other = TestClient(client.app)
+    assert other.get("/api/me").json() == {"data": [], "history": []}
+    assert "ABCPE1234F" not in plain(other.post("/api/chat", json={"text": "say <PAN_1>"}).json()["you_see"])
+
+
+def test_new_chat_starts_empty():
+    client, fake = site(say("a"), say("b"))
+    client.post("/api/chat", json={"text": TEXT})
+    assert client.post("/api/new").status_code == 200
+    client.post("/api/chat", json={"text": "hello"})
+    assert "<PAN_1>" not in fake.sent[1]
+
+
+def test_idle_people_are_forgotten():
+    clock = [0.0]
+    client, _ = site(clock=lambda: clock[0])
+    client.post("/api/chat", json={"text": TEXT})
+    clock[0] = 25 * 3600
+    TestClient(client.app).get("/api/me")
+    assert client.get("/api/me").json()["data"] == []
+
+
+def test_message_limits():
+    client, _ = site(per_hour=2)
+    assert client.post("/api/chat", json={"text": "x" * 1001}).status_code == 422
+    assert client.post("/api/chat", json={"text": "   "}).status_code == 422
+    assert [client.post("/api/chat", json={"text": "hi"}).status_code for _ in range(3)] == [200, 200, 429]
+    # A new cookie does not reset the limit for the same address.
+    assert TestClient(client.app).post("/api/chat", json={"text": "hi"}).status_code == 429
+    assert client.post("/api/chat", content=b"x" * 50_000).status_code == 413
+
+
+def test_error_pages_do_not_repeat_the_message():
+    client, _ = site()
+    assert "ABCPE1234F" not in client.post("/api/chat", json={"text": "ABCPE1234F" * 200}).text
+
+
+def test_page_is_locked_down():
+    client, _ = site()
+    page = client.get("/")
+    policy = page.headers["content-security-policy"]
+    assert page.status_code == 200 and "default-src 'self'" in policy and "unsafe" not in policy
+    assert "http://" not in page.text.replace("http://www.w3.org", "") and "googleapis" not in page.text
+    cookie = client.get("/api/me").headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie

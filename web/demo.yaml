@@ -1,0 +1,12 @@
+# Rules for the public demo.
+extends: dpdp
+name: demo
+
+tools:
+  check_loan: [PAN]
+  web_search: []
+
+# Visitors expect Delete to remove everything, and nothing here needs keeping.
+keep_log_after_delete: false
+keep_values_days: 1
+keep_log_days: 1
