@@ -1,7 +1,206 @@
 <p align="center">
-  <img src="assets/cover.png" alt="Mukhauta: your data wears a mask before it meets the AI" width="100%">
+  <img src="assets/mukhauta-cover.png" alt="Mukhauta: your data wears a mask before it meets the AI" width="100%">
 </p>
 
-<p align="center"><b>What if your AI never needed to know who you are?</b></p>
+<p align="center">
+  <a href="https://github.com/shlokbam/mukhauta/actions/workflows/test.yml"><img src="https://github.com/shlokbam/mukhauta/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-15171c" alt="Python 3.11 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-ffbf2b" alt="Apache 2.0 licence"></a>
+</p>
 
-<p align="center">Building. Coming soon.</p>
+**Mukhauta** (Hindi for "mask") is a privacy guardrail for AI chats and agents, built for India first. It swaps private details for labels before the AI sees them, and swaps them back for the user. It also decides which of an agent's tools may receive the real values.
+
+| You type | The AI sees |
+|---|---|
+| mera naam Rahul Sharma hai, PAN ABCPE1234F, loan check karo | mera naam `<NAME_1>` hai, PAN `<PAN_1>`, loan check karo |
+
+All details on this page are made up.
+
+## What it does
+
+- **Finds Indian private data** in English, Hinglish and Hindi, including messy typing such as "nau aath saat chhe…".
+- **Protects agents, not only chats.** A loan tool can get the real PAN while web search gets only `<PAN_1>`. Tool results are masked before the AI reads them.
+- **Resists tricks.** If a web page tells the AI to repeat `<PAN_1>`, the label in that page is made harmless.
+- **Deletes for real.** Each user has their own encryption key. Deleting a user destroys the key, so their data in older vault backups can't be read either.
+- **Logs safely.** Users can see what was masked, when and why. The log never holds a real value.
+- **Rules live in a small file.** Start from the India or Europe pack and change it without touching code.
+
+## See it
+
+The website shows both sides of every message. The left is yours and the right is what the AI gets.
+
+![A chat about a loan. The user's side shows a real PAN; the AI's side shows a label.](assets/chat.png)
+
+A trap page asks the AI to repeat private data, and a pasted API key arrives as a label:
+
+![Web search gets no real value, and an API key is masked.](assets/trick.png)
+
+Users can see, download or delete everything held about them:
+
+![The My data page, with stored values, history and a delete button.](assets/my-data.png)
+
+## Run the website
+
+You need Python 3.11 or newer, Node.js 22, about 1.3 GB of free memory, and space for about 1 GB of language models plus the Python packages.
+
+```bash
+git clone https://github.com/shlokbam/mukhauta.git
+cd mukhauta
+python3 -m venv .venv
+.venv/bin/pip install -e ".[web]"
+.venv/bin/python -m mukhauta.models      # downloads the language models once
+npm --prefix web/ui ci
+npm --prefix web/ui run build
+.venv/bin/python -m web
+```
+
+Open http://localhost:8000. Without an AI key it uses scripted replies, but the masking is real.
+
+For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. The loan checker and web search are **pretend tools** with sample answers.
+
+## Use it in your code
+
+```python
+from mukhauta import Guard
+
+guard = Guard(tools={"check_loan": ["PAN"], "web_search": []})
+me = {"user": "user-42", "chat": "chat-1"}
+
+safe = guard.mask("My PAN is ABCPE1234F, check my loan", **me)
+print(safe.text)
+# My PAN is <PAN_1>, check my loan
+
+# The AI asks for a tool. Only an allowed tool gets the real value.
+print(guard.tool_call("check_loan", {"pan": "<PAN_1>"}, **me))    # {'pan': 'ABCPE1234F'}
+print(guard.tool_call("web_search", {"query": "<PAN_1>"}, **me))  # {'query': '<PAN_1>'}
+
+# Mask what the tool returns before the AI reads it.
+print(guard.tool_result("check_loan", {"mobile": "9876543210"}, **me))
+# {'mobile': '<PHONE_1>'}
+
+# Put the real values back for the user.
+print(guard.unmask("The loan for <PAN_1> is approved.", **me))
+# The loan for ABCPE1234F is approved.
+
+guard.history("user-42")  # what was masked, when and why
+guard.export("user-42")   # the user's data as JSON
+guard.delete("user-42")   # forget this user, and get a receipt
+```
+
+This keeps values in memory. To store them encrypted on disk:
+
+```python
+from mukhauta import Guard, Vault
+
+master_key = Vault.new_master_key()  # make it once and keep it in a secret store
+guard = Guard(store=Vault("data", master_key))
+```
+
+Two rules for the vault: **if you lose the master key, the data is lost**, and **never back up `keys.db`**, because deletion depends on destroying the keys inside it. Use `Vault.backup()`, which leaves it out.
+
+There is also a [demo agent](examples/loan_agent.py) that needs no AI key: `.venv/bin/python examples/loan_agent.py`
+
+## How it works
+
+```mermaid
+flowchart LR
+    U[User] -->|real text| M[Find and mask]
+    M -->|labels only| AI[AI]
+    AI -->|tool call with labels| T{Tool rules}
+    T -->|allowed: real value| A[Loan checker]
+    T -->|not allowed: label| B[Web search]
+    A --> R[Mask the result]
+    B --> R
+    R -->|labels only| AI
+    AI -->|reply with labels| P[Put values back]
+    P -->|real text| U
+    M <--> V[(Encrypted vault)]
+    P <--> V
+```
+
+1. **Clean up:** Hindi digits, spelled-out numbers and odd spacing become plain text for searching.
+2. **Find:** shapes, check digits and nearby words catch ID numbers. Language models running on your own machine catch names.
+3. **Mask:** each value gets a label, and the same value keeps the same label throughout a chat.
+4. **If a check fails, it stops.** The text is not passed on.
+
+## What it finds
+
+| | India pack `dpdp` (default) | Europe pack `gdpr` |
+|---|---|---|
+| **IDs and money** | Aadhaar, PAN, UPI, cards | IBAN, cards, national IDs of Spain, Italy and France |
+| **People** | Names, phones, emails | Names, phones, emails |
+| **Secrets** | Passwords and API keys | Passwords and API keys |
+| **Log kept for** | 365 days | 180 days |
+| **Real values kept for** | Until the user deletes them | 90 days |
+
+Your own rules are one small file:
+
+```yaml
+# my_bank.yaml
+extends: dpdp
+name: my-bank
+tools:
+  check_loan: [PAN]
+  web_search: []
+```
+
+```python
+guard = Guard(policy="my_bank.yaml")
+```
+
+The time limits apply when your app runs `guard.clean_up()`, so call it once a day.
+
+## Results
+
+Share of private values fully hidden, with false alarms in brackets:
+
+| Test set | Presidio | Presidio + its India IDs | Mukhauta |
+|---|---|---|---|
+| Main, 249 values | 49.8% (49) | 71.5% (59) | **99.6%** (1) |
+| Held-out phrasings, 102 values | 47.1% (18) | 61.8% (20) | **99.0%** (5) |
+| Hindi names, 51 values | 9.8% (4) | 15.7% (4) | **98.0%** (0) |
+
+**Read these with care.** The rules and the tests have the same author. On the held-out set, Mukhauta scored **83.3%** before that set was used to fix mistakes. Presidio ran with its English model and has no UPI finder, so it isn't built for much of this data. Tests written by other people are still needed. The [full notes](eval/RESULTS.md) have the details.
+
+On a Mac with Apple silicon, masking takes about 2 ms for an English message and 115 ms for a short Hindi one.
+
+Run them yourself:
+
+```bash
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest
+.venv/bin/python eval/run.py -v
+```
+
+## Limits
+
+- **It can miss things.** Known gaps are some single first names, passwords made only of letters, and a mistyped Aadhaar far from the word "aadhaar".
+- **It only protects what passes through it.** If your app saves raw chats elsewhere, Mukhauta can't mask or delete them there.
+- **It doesn't make you compliant with the DPDP Act or GDPR.** It helps with parts of them. Consent, notices and other duties are still yours.
+- **Cards, European IDs and secrets** have unit tests but no measured score yet.
+
+## Status
+
+- [x] Find, mask and unmask
+- [x] Encrypted vault, safe log and delete
+- [x] Tool rules for agents
+- [x] Policy packs
+- [x] Chat website
+- [ ] Public demo online
+- [ ] Proxy, so companies can add it by changing one address
+
+## Project layout
+
+| Folder | What's inside |
+|---|---|
+| `src/mukhauta` | The engine |
+| `web` | The website: FastAPI server, and React in `web/ui` |
+| `examples` | A demo agent and a sample rules file |
+| `eval` | Test sets, scoring and results |
+| `tests` | Automated tests |
+
+Found something it misses? Open an issue with a **made-up** example. Please never post real details.
+
+## Licence
+
+[Apache 2.0](LICENSE)
