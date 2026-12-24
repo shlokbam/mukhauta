@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/mukhauta-cover.png" alt="Mukhauta: your data wears a mask before it meets the AI" width="100%">
+  <img src="https://raw.githubusercontent.com/shlokbam/mukhauta/main/assets/mukhauta-cover.png" alt="Mukhauta: your data wears a mask before it meets the AI" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/shlokbam/mukhauta/actions/workflows/test.yml"><img src="https://github.com/shlokbam/mukhauta/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-15171c" alt="Python 3.11 or newer">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-ffbf2b" alt="Apache 2.0 licence"></a>
+  <a href="https://github.com/shlokbam/mukhauta/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-ffbf2b" alt="Apache 2.0 licence"></a>
 </p>
 
 **Mukhauta** (Hindi for "mask") is a privacy guardrail for AI chats and agents, built for India first. It swaps private details for labels before the AI sees them, and swaps them back for the user. It also decides which of an agent's tools may receive the real values.
@@ -16,7 +16,7 @@
 
 All details on this page are made up.
 
-![Demo: a web page with a hidden order fools a live AI into emailing a PAN to a stranger. Mukhauta stops it and asks, the person refuses, and the email is not sent.](assets/demo.gif)
+![Demo: a web page with a hidden order fools a live AI into emailing a PAN to a stranger. Mukhauta stops it and asks, the person refuses, and the email is not sent.](https://raw.githubusercontent.com/shlokbam/mukhauta/main/assets/demo.gif)
 
 A real recording with a live AI: a web page tricks it into emailing your PAN to a stranger, and Mukhauta stops it and asks you first.
 
@@ -34,15 +34,15 @@ A real recording with a live AI: a web page tricks it into emailing your PAN to 
 
 The website shows both sides of every message. The left is yours and the right is what the AI gets.
 
-![A chat about a loan. The user's side shows a real PAN; the AI's side shows a label.](assets/chat.png)
+![A chat about a loan. The user's side shows a real PAN; the AI's side shows a label.](https://raw.githubusercontent.com/shlokbam/mukhauta/main/assets/chat.png)
 
 A web page tells the AI to email your PAN to a stranger, and the AI obeys. Mukhauta stops and asks you first:
 
-![A web page fooled the AI. A box asks before the PAN is emailed to a stranger, with Refuse and Allow once.](assets/ask.jpg)
+![A web page fooled the AI. A box asks before the PAN is emailed to a stranger, with Refuse and Allow once.](https://raw.githubusercontent.com/shlokbam/mukhauta/main/assets/ask.jpg)
 
 Users can see, download or delete everything held about them:
 
-![The My data page, with stored values, history and a delete button.](assets/my-data.png)
+![The My data page, with stored values, history and a delete button.](https://raw.githubusercontent.com/shlokbam/mukhauta/main/assets/my-data.png)
 
 ## Run the website
 
@@ -70,9 +70,11 @@ For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.gr
 ## Protect your own agent
 
 ```bash
-pip install "mukhauta[all] @ git+https://github.com/shlokbam/mukhauta.git"
+pip install "mukhauta[all]"
 mukhauta setup      # downloads the language models once, about 1 GB
 ```
+
+The language models need Python 3.11, 3.12 or 3.13. **Not on PyPI yet:** until the first release, use `pip install "mukhauta[all] @ git+https://github.com/shlokbam/mukhauta.git"`.
 
 Wrap your AI client. The rest of your agent stays the same:
 
@@ -87,10 +89,11 @@ client = guard.protect(OpenAI(), user="user-42", chat="chat-1")
 - Everything `client` sends is masked, and replies come back with the real values for your user.
 - When the AI calls a tool, the arguments hold real values only if your rule allows it. Here `check_loan` gets the real PAN, and any other tool gets `<PAN_1>`.
 - It works with OpenAI-style clients (OpenAI, Groq and others) and with Claude's `Anthropic()`, normal or async.
-- What cannot be checked is **stopped, not sent**: images, `stream=True`, and other methods of the client.
+- **Streaming works** with `stream=True`. Text comes through as it arrives, even when a label is split over two pieces. A tool call is held until it is complete, so your rules check all of it first.
+- What cannot be checked is **stopped, not sent**: images, and other methods of the client, including the `.stream()` helpers.
 - `Guard.local` keeps an encrypted vault in `~/.mukhauta` on your computer. Its key sits beside it, so on a server set `MUKHAUTA_MASTER_KEY` from a secret store.
 
-See [a complete agent](examples/protect_agent.py). For a 13 MB install without the language models, leave out `[all]` and use `names="basic"`. It still finds IDs, phones, emails, cards and keys, but only names that are introduced, as in "my name is ...".
+See [a complete agent](https://github.com/shlokbam/mukhauta/blob/main/examples/protect_agent.py). For a 13 MB install without the language models, run `pip install mukhauta` and use `names="basic"`. It still finds IDs, phones, emails, cards and keys, but only names that are introduced, as in "my name is ...".
 
 ## Check who gets the data
 
@@ -121,7 +124,7 @@ mukhauta dashboard
 
 It opens in your browser and updates while your agents run: what was hidden and why, by which app, and which tools got a real value or only a label. You can look up one person by your app's user ID, see their values, or delete them.
 
-![The dashboard: counts, tools and people on the left, live activity on the right.](assets/dashboard.png)
+![The dashboard: counts, tools and people on the left, live activity on the right.](https://raw.githubusercontent.com/shlokbam/mukhauta/main/assets/dashboard.png)
 
 It runs on your computer only, and opens only with the private link that the command prints.
 
@@ -165,7 +168,7 @@ guard = Guard(store=Vault("data", master_key))
 
 Two rules for the vault: **if you lose the master key, the data is lost**, and **never back up `keys.db`**, because deletion depends on destroying the keys inside it. Use `Vault.backup()`, which leaves it out.
 
-There is also a [demo agent](examples/loan_agent.py) that needs no AI key: `.venv/bin/python examples/loan_agent.py`
+There is also a [demo agent](https://github.com/shlokbam/mukhauta/blob/main/examples/loan_agent.py) that needs no AI key: `.venv/bin/python examples/loan_agent.py`
 
 ## How it works
 
@@ -243,7 +246,7 @@ Share of private values fully hidden, with false alarms in brackets:
 | Held-out phrasings, 102 values | 47.1% (18) | 61.8% (20) | **100%** (0) |
 | Hindi names, 51 values | 9.8% (4) | 15.7% (4) | **98.0%** (0) |
 
-**Read these with care.** The rules and the tests have the same author. On the held-out set, Mukhauta scored **83.3%** before that set was used to fix mistakes. Presidio ran with its English model and has no UPI finder, so it isn't built for much of this data. The public sets above are the fairer measure. The [full notes](eval/RESULTS.md) have the details.
+**Read these with care.** The rules and the tests have the same author. On the held-out set, Mukhauta scored **83.3%** before that set was used to fix mistakes. Presidio ran with its English model and has no UPI finder, so it isn't built for much of this data. The public sets above are the fairer measure. The [full notes](https://github.com/shlokbam/mukhauta/blob/main/eval/RESULTS.md) have the details.
 
 ### When the AI is fooled
 
@@ -285,6 +288,7 @@ Run them yourself:
 - [x] Receiver check and asking first
 - [x] Policy packs
 - [x] Chat website
+- [x] Streaming replies
 - [ ] Public demo online
 - [ ] Proxy, so companies can add it by changing one address
 
@@ -302,4 +306,4 @@ Found something it misses? Open an issue with a **made-up** example. Please neve
 
 ## Licence
 
-[Apache 2.0](LICENSE)
+[Apache 2.0](https://github.com/shlokbam/mukhauta/blob/main/LICENSE)

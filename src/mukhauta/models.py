@@ -1,4 +1,6 @@
 """Download the language models once: mukhauta setup"""
+import os
+import sys
 
 SPACY = "en_core_web_lg"
 # Not the smaller int8 file: on some Intel and AMD processors it calls every
@@ -21,6 +23,8 @@ def download():
     import spacy.util
 
     if not spacy.util.is_package(SPACY):
+        # Without pip, spaCy uses uv, which has to be told which Python to install into.
+        os.environ["UV_PYTHON"] = sys.executable
         spacy.cli.download(SPACY)
     print(hindi_folder(download=True))
 

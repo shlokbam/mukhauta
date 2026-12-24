@@ -119,9 +119,10 @@ def test_what_cannot_be_checked_is_not_sent():
     picture = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
     with pytest.raises(MaskError, match="image_url"):
         client.chat.completions.create(model="m", messages=[{"role": "user", "content": picture}])
-    with pytest.raises(MaskError, match="stream"):
-        client.chat.completions.create(model="m", messages=[{"role": "user", "content": ASK}], stream=True)
-    for blocked in (lambda: client.responses, lambda: client.embeddings, lambda: client.chat.completions.parse):
+    with pytest.raises(MaskError, match="image_url"):
+        client.chat.completions.create(model="m", messages=[{"role": "user", "content": picture}], stream=True)
+    for blocked in (lambda: client.responses, lambda: client.embeddings, lambda: client.chat.completions.parse,
+                    lambda: client.chat.completions.stream):
         with pytest.raises(AttributeError, match="not protected"):
             blocked()
     assert server.sent == []

@@ -1,5 +1,8 @@
 name: test
-on: push
+on:
+  push:
+    branches: ["**"]
+  workflow_call:
 permissions:
   contents: read
 jobs:

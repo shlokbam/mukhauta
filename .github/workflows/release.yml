@@ -1,0 +1,45 @@
+# Publishing a GitHub release puts the package on PyPI. PyPI trusts this file
+# and the "pypi" environment, so there is no password or token anywhere.
+name: release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The release tag must match the version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: python -c "import os, tomllib; v = 'v' + tomllib.load(open('pyproject.toml', 'rb'))['project']['version']; assert os.environ['TAG'] == v, 'the tag must be ' + v"
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/mukhauta
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -3,6 +3,7 @@ import hashlib
 import inspect
 
 from .guard import MaskError
+from .stream import ClaudeReader, OpenAIReader, open_stream
 
 _KEEP = {"role", "type", "id", "tool_call_id", "tool_use_id", "is_error", "cache_control"}
 _REMEMBER = 5000
@@ -13,12 +14,12 @@ def protect(guard, client, user, chat):
     masker = _Masker(guard, user, chat)
     completions = getattr(getattr(client, "chat", None), "completions", None)
     if completions is not None:
-        create = _guarded(completions.create, masker, _send_openai, _open_openai)
+        create = _guarded(completions.create, masker, _send_openai, _open_openai, OpenAIReader)
         return _Closed("client", chat=_Closed("client.chat", completions=_Closed("client.chat.completions", create=create)))
     messages = getattr(client, "messages", None)
     if messages is not None and hasattr(messages, "create"):
         return _Closed("client", messages=_Closed("client.messages", create=_guarded(
-            messages.create, masker, _send_claude, _open_claude)))
+            messages.create, masker, _send_claude, _open_claude, ClaudeReader)))
     raise TypeError("only OpenAI-style and Claude clients can be protected")
 
 
@@ -32,10 +33,11 @@ class _Closed:
         raise AttributeError(f"{self._path}.{name} is not protected by Mukhauta, so it is blocked")
 
 
-def _guarded(create, masker, send, open_reply):
+def _guarded(create, masker, send, open_whole, reader):
     def call(**options):
-        if options.get("stream"):
-            raise MaskError("stream=True is not supported yet, so nothing was sent")
+        def open_reply(masker, reply):
+            return open_stream(masker, reply, reader) if options.get("stream") else open_whole(masker, reply)
+
         reply = create(**send(masker, options))
         if inspect.isawaitable(reply):
             async def wait():

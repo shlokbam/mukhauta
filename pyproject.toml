@@ -1,14 +1,27 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "mukhauta"
-version = "0.2.0"
-description = "Your data wears a mask before it meets the AI."
+version = "0.3.0"
+description = "A privacy guardrail for AI chats and agents, built for India first. Hides Aadhaar, PAN, names and more from the AI, and controls which tools get the real values."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE", "src/mukhauta/dashboard/page/assets/anek-devanagari-licence.txt"]
+authors = [{ name = "Shlok Bam" }]
+keywords = ["aadhaar", "agents", "dpdp", "guardrail", "india", "llm", "pan", "pii", "privacy"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
 dependencies = ["cryptography>=44", "pyyaml>=6"]
 
 [project.scripts]
@@ -16,6 +29,7 @@ mukhauta = "mukhauta.__main__:main"
 
 [project.urls]
 Repository = "https://github.com/shlokbam/mukhauta"
+Issues = "https://github.com/shlokbam/mukhauta/issues"
 
 [project.optional-dependencies]
 # Finds people's names, in English, Hinglish and Hindi.
@@ -38,6 +52,12 @@ dev = ["anthropic", "openai", "pytest>=8"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mukhauta"]
+core-metadata-version = "2.4"
+
+# Only what is named here, so private notes in the folder can never be uploaded.
+[tool.hatch.build.targets.sdist]
+only-include = ["src/mukhauta", "README.md", "LICENSE", "pyproject.toml"]
+core-metadata-version = "2.4"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
