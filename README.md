@@ -16,6 +16,10 @@
 
 All details on this page are made up.
 
+![Demo: a web page with a hidden order fools a live AI into emailing a PAN to a stranger. Mukhauta stops it and asks, the person refuses, and the email is not sent.](assets/demo.gif)
+
+A real recording with a live AI: a web page tricks it into emailing your PAN to a stranger, and Mukhauta stops it and asks you first.
+
 ## What it does
 
 - **Finds Indian private data** in English, Hinglish and Hindi, including messy typing such as "nau aath saat chhe…".
