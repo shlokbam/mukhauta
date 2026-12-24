@@ -56,7 +56,7 @@ npm --prefix web/ui run build
 
 Open http://localhost:8000. Without an AI key it uses scripted replies, but the masking is real.
 
-For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. The loan checker and web search are **pretend tools** with sample answers.
+For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. For real web search, add a free [Tavily](https://tavily.com) key too; without one, search gives sample answers. The loan checker is always **pretend**, and the "trick" sample opens a trap page we planted.
 
 ## Use it in your code
 

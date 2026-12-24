@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 
 const SAMPLES = [
+  ["Write an email", "Write a short email to my landlord Rahul Sharma asking him to fix the kitchen tap. My number is 98765 43210."],
   ["Check my loan", "Hi, my name is Rahul Sharma and my PAN is ABCPE1234F. Can you check my loan? My phone is 98765 43210."],
   ["Hinglish", "mera naam Priya Patil hai, PAN BXYPK4321L. Loan check karo na, number hai nau aath saat chhe paanch chaar teen do ek shunya"],
   ["Hindi", "मेरा नाम अनीता देसाई है, आधार 9999 9999 0019, पैन AKLPD5678M. मेरा लोन चेक करो"],

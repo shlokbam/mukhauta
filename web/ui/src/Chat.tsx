@@ -23,13 +23,19 @@ function readable(result: string) {
   }
 }
 
+function verdict(step: Step) {
+  if (step.got_real) return "This tool is allowed to see it, so it got the real value.";
+  if (step.received.some((part) => part.label)) return "Private details stayed hidden. It got labels only.";
+  return "No private details were shared.";
+}
+
 /** One card across the seam: what the tool was given, and what came back to the AI. */
 function ToolCard({ step }: { step: Step }) {
   return (
     <div className={`tool ${step.got_real ? "open" : "shut"}`}>
       <div className="tool-side">
         <h3>{step.title}</h3>
-        <p className="verdict">{step.got_real ? "Allowed. It got the real value." : "Not allowed. It got no real value."}</p>
+        <p className="verdict">{verdict(step)}</p>
         <p className="given"><Real segments={step.received} /></p>
       </div>
       <svg className="lock" viewBox="0 0 48 48" aria-hidden="true">
@@ -50,7 +56,7 @@ function Welcome() {
     <section className="welcome">
       <img className="mark" src="/assets/logo.svg" alt="" />
       <div className="side mine"><h1>You type private details.</h1><p>Name, PAN, phone. In English, Hinglish or Hindi.</p></div>
-      <div className="side theirs"><h1>The AI gets labels.</h1><p>It still answers, checks your loan and searches the web.</p></div>
+      <div className="side theirs"><h1>The AI gets labels.</h1><p>It still answers, writes and searches the web.</p></div>
     </section>
   );
 }

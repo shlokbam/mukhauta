@@ -29,7 +29,8 @@ def one_at_a_time(find):
 def main():
     root = Path(__file__).parents[1]
     read_env(root / ".env")
-    if "GROQ_API_KEY=gsk_" in (root / ".env.example").read_text():
+    example = (root / ".env.example").read_text()
+    if "GROQ_API_KEY=gsk_" in example or "TAVILY_API_KEY=tvly" in example:
         raise SystemExit("Your key is in .env.example, which is public. Move it to .env, then start again.")
     if not (root / "web/ui/dist/index.html").is_file():
         raise SystemExit("The page is not built yet. Run: npm --prefix web/ui install && npm --prefix web/ui run build")
@@ -42,6 +43,7 @@ def main():
 
     from .app import POLICY, create_app
     from .brain import Groq
+    from .tools import Search
 
     env = os.environ.get
     master = env("MUKHAUTA_MASTER_KEY")
@@ -51,8 +53,11 @@ def main():
     guard = Guard(name_finder=one_at_a_time(AllNames()), policy=POLICY, store=store)
     groq = Groq(key, [m.strip() for m in (env("GROQ_MODELS") or MODELS).split(",")]) if key else None
     print("AI:", "Groq, live" if groq else "scripted replies (no GROQ_API_KEY in .env)")
+    search_key = env("TAVILY_API_KEY")
+    search = Search(search_key, per_day=int(env("SEARCHES_PER_DAY") or 30)) if search_key else None
+    print("Web search:", "Tavily, live" if search else "sample answers (no TAVILY_API_KEY in .env)")
     print("Data:", "encrypted vault" if master else "in memory only, gone when the site stops")
-    app = create_app(guard, groq, live_per_day=int(env("LIVE_PER_DAY") or 180))
+    app = create_app(guard, groq, search=search, live_per_day=int(env("LIVE_PER_DAY") or 180))
     print(f"Open http://localhost:{env('PORT') or 8000}")
     uvicorn.run(app, host=env("HOST") or "127.0.0.1", port=int(env("PORT") or 8000), log_level="warning")
 

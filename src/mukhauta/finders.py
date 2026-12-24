@@ -198,13 +198,19 @@ def _nearby(kind, text, start, end):
     return -_LOOKALIKE if _LOOKALIKE_BEFORE.search(before) else 0
 
 
+def _covers_a_name(finding, *both):
+    """A number said aloud can look like a name to the model. The number is the better label."""
+    return finding.type != "NAME" and any(
+        o.type == "NAME" and finding.start <= o.start and o.end <= finding.end for o in both)
+
+
 def merge(findings):
     """Join overlapping findings. The strongest names it; all of the text is covered."""
     merged = []
     for f in sorted(findings, key=lambda f: (f.start, -f.end)):
         if merged and f.start < merged[-1].end:
             last = merged[-1]
-            best = max(last, f, key=lambda x: (x.score, x.end - x.start))
+            best = max(last, f, key=lambda x: (_covers_a_name(x, last, f), x.score, x.end - x.start))
             merged[-1] = replace(best, start=last.start, end=max(last.end, f.end))
         else:
             merged.append(f)

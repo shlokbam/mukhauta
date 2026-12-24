@@ -222,3 +222,12 @@ def test_hostile_secrets_are_quick(junk):
     start = time.perf_counter()
     find_ids(junk * (20_000 // len(junk)))
     assert time.perf_counter() - start < 2
+
+
+def test_a_number_said_aloud_is_not_labelled_as_a_name():
+    from mukhauta.finders import Finding, merge
+    phone, name = Finding("PHONE", 10, 40, 0.7, "x"), Finding("NAME", 10, 40, 0.85, "y")
+    assert [f.type for f in merge([phone, name])] == ["PHONE"]
+    # If the name reaches outside the number, it stays a name, and all of it is covered.
+    wider = Finding("NAME", 0, 40, 0.85, "y")
+    assert [(f.type, f.start, f.end) for f in merge([phone, wider])] == [("NAME", 0, 40)]

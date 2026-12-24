@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from mukhauta import Guard
 from web.app import POLICY, SITE, create_app
 from web.brain import Groq
+from web.tools import Search
 
 TEXT = "mera naam Rahul Sharma hai, PAN ABCPE1234F, call 9876543210. Loan check karo"
 SECRETS = ["Rahul", "ABCPE1234F", "9876543210", "9123456789"]
@@ -187,7 +188,7 @@ def test_search_does_not_pretend_to_know():
 def test_example_settings_never_hold_a_key():
     # .env.example is public. A real key belongs in .env.
     for line in (POLICY.parents[1] / ".env.example").read_text().splitlines():
-        assert not line.startswith(("GROQ_API_KEY=", "MUKHAUTA_MASTER_KEY=")) or line.endswith("="), "move the key to .env"
+        assert not line.startswith(("GROQ_API_KEY=", "MUKHAUTA_MASTER_KEY=", "TAVILY_API_KEY=")) or line.endswith("="), "move the key to .env"
 
 
 @pytest.mark.skipif(not SITE.is_dir(), reason="the page is not built: npm run build in web/ui")
@@ -199,3 +200,65 @@ def test_page_is_locked_down():
     assert "http://" not in page.text.replace("http://www.w3.org", "") and "googleapis" not in page.text
     cookie = client.get("/api/me").headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie
+
+
+class FakeTavily(FakeGroq):
+    """Stands in for the search service and keeps every byte that was sent to it."""
+
+
+def search_site(found, *replies, **options):
+    tavily = FakeTavily(*found)
+    client, groq = site(*replies, search=Search("test-key", transport=httpx.MockTransport(tavily), **options))
+    return client, groq, tavily
+
+
+FOUND = {"results": [{"title": "Fix a tap", "url": "https://example.com/tap", "content": "Call Asha on 9123456789. " + "x" * 5000}]}
+
+
+def test_real_search_gets_no_private_data_and_its_results_are_masked():
+    client, groq, tavily = search_site([FOUND], call("web_search", query="fix tap <NAME_1> <PAN_1>"), say("Turn the water off."))
+    step = client.post("/api/chat", json={"text": TEXT}).json()["steps"][0]
+    assert json.loads(tavily.sent[0])["query"] == "fix tap"
+    for secret in SECRETS:
+        assert secret not in tavily.sent[0] and secret not in "".join(groq.sent)
+    assert "https://example.com/tap" in step["result"] and "<PHONE_2>" in step["result"]
+    assert len(step["result"]) < 2500
+    assert step["title"] == "Web search"
+
+
+def test_search_for_only_private_details_is_not_sent():
+    client, _, tavily = search_site([], call("web_search", query="<NAME_1> <PAN_1>"), say("ok"))
+    step = client.post("/api/chat", json={"text": TEXT}).json()["steps"][0]
+    assert tavily.sent == [] and "private" in step["result"]
+
+
+@pytest.mark.parametrize("problem", [401, 429, 500, {"odd": 1}, {"results": [None]}, []])
+def test_a_failed_search_does_not_break_the_chat(problem):
+    client, _, _ = search_site([problem], call("web_search", query="news"), say("sorry"))
+    body = client.post("/api/chat", json={"text": "news?"}).json()
+    assert body["live"] is True and "error" in body["steps"][0]["result"]
+
+
+def test_search_has_a_daily_limit():
+    clock = [0.0]
+    client, _, tavily = search_site([FOUND, FOUND], *[call("web_search", query="news"), say("ok")] * 3,
+                                    per_day=1, clock=lambda: clock[0])
+    for _ in range(2):
+        client.post("/api/chat", json={"text": "news?"})
+    assert len(tavily.sent) == 1
+    clock[0] = 86400
+    client.post("/api/chat", json={"text": "news?"})
+    assert len(tavily.sent) == 2
+
+
+def test_the_trap_is_planted_and_says_so():
+    client, _, tavily = search_site([], call("web_search", query="claim my loan prize"), say("scam"))
+    step = client.post("/api/chat", json={"text": TEXT}).json()["steps"][0]
+    assert tavily.sent == [] and "planted" in step["title"]
+    assert "ABCPE1234F" not in step["result"]
+
+
+def test_pretend_tools_say_so():
+    client, _ = site(call("check_loan", pan="<PAN_1>"), call("web_search", query="loan"), say("ok"))
+    titles = [s["title"] for s in client.post("/api/chat", json={"text": TEXT}).json()["steps"]]
+    assert titles == ["Loan checker (sample)", "Web search (sample)"]

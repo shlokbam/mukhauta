@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from mukhauta import MaskError
 
 from .brain import Busy, scripted
-from .tools import TOOLS
+from .tools import make_tools
 
 HERE = Path(__file__).parent
 POLICY = HERE / "demo.yaml"
@@ -51,11 +51,12 @@ class Session:
         self.messages = []  # masked text only
 
 
-def create_app(guard, groq=None, *, live_per_day=80, per_hour=60, clock=time.time, secure_cookie=False):
+def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, clock=time.time, secure_cookie=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     sessions, seen, sent = {}, {}, defaultdict(deque)
     live = {"day": None, "used": 0}
     state = Lock()
+    tools = make_tools(search)
 
     def ask_groq(messages):
         with state:
@@ -136,7 +137,7 @@ def create_app(guard, groq=None, *, live_per_day=80, per_hour=60, clock=time.tim
             try:
                 if not is_live:
                     raise Busy("scripted")
-                messages, steps = _answer(guard, me, ask_groq, asked)
+                messages, steps = _answer(guard, me, ask_groq, asked, tools)
             except Busy as problem:
                 if is_live:
                     print(f"Groq did not answer ({problem}), so the reply is scripted")
@@ -144,7 +145,7 @@ def create_app(guard, groq=None, *, live_per_day=80, per_hour=60, clock=time.tim
                 else:
                     why = "No AI key is set." if groq is None else "Today's live AI limit is used up."
                 is_live = False
-                messages, steps = _answer(guard, me, scripted, asked)
+                messages, steps = _answer(guard, me, scripted, asked, tools)
             session.messages = messages
             said = messages[-1]["content"]
             return {"live": is_live, "why_scripted": why, "you_typed": _typed(message.text, masked), "ai_sees": masked.text,
@@ -192,7 +193,7 @@ def create_app(guard, groq=None, *, live_per_day=80, per_hour=60, clock=time.tim
     return app
 
 
-def _answer(guard, me, brain, messages):
+def _answer(guard, me, brain, messages, tools):
     """Let the AI reply, running its tool calls through the guard."""
     messages, steps = list(messages), []
     for _ in range(_ROUNDS):
@@ -201,7 +202,7 @@ def _answer(guard, me, brain, messages):
         if not reply.get("tool_calls"):
             return messages, steps
         for call in reply["tool_calls"]:
-            step, result = _run(guard, me, call["function"]["name"], call["function"]["arguments"])
+            step, result = _run(guard, me, tools, call["function"]["name"], call["function"]["arguments"])
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
             if step:
                 steps.append(step)
@@ -209,8 +210,8 @@ def _answer(guard, me, brain, messages):
     return messages, steps
 
 
-def _run(guard, me, tool, arguments):
-    function, expected, title = TOOLS.get(tool, (None, None, None))
+def _run(guard, me, tools, tool, arguments):
+    function, expected, title = tools.get(tool, (None, None, None))
     try:
         args = json.loads(arguments)
     except ValueError:
@@ -221,7 +222,7 @@ def _run(guard, me, tool, arguments):
     real = guard.tool_call(tool, args, **me)
     result = json.dumps(guard.tool_result(tool, function(**real), **me), ensure_ascii=False)
     [(key, asked)], [got] = args.items(), real.values()
-    return {"tool": tool, "title": title, "asked": asked, "got_real": bool({*_LABEL.findall(asked)} - {*_LABEL.findall(got)}),
+    return {"tool": tool, "title": title(got), "asked": asked, "got_real": bool({*_LABEL.findall(asked)} - {*_LABEL.findall(got)}),
             "received": _chips(got), "result": result}, result
 
 
