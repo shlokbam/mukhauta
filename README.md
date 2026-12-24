@@ -218,15 +218,16 @@ The time limits apply when your app runs `guard.clean_up()`, so call it once a d
 
 ### On test sets made by other people
 
-The first run, with the engine as it was and the scoring rules saved beforehand. A value counts as hidden only if no letter or digit of it is visible.
+The first run used the engine as it was, with the scoring rules saved beforehand. It is the fairer figure: we then saw some of the mistakes in both sets, and fixed the engine using a separate practice split. A value counts as hidden only if no letter or digit of it is visible.
 
-| Public test set | Presidio + its India IDs | Mukhauta |
-|---|---|---|
-| [Hinglish PII benchmark](https://huggingface.co/datasets/swaggerlatino/hinglish-pii-benchmark), 598 values | 77.9% | **90.3%** |
-| Look-alike numbers there hidden by mistake (lower is better) | 82.1% | **17.0%** |
-| [IndicPIIDetX](https://huggingface.co/datasets/CobuildX-AI/IndicPIIDetX), Hindi and Indian English, 4,779 values | 67.2% | **84.8%** |
+| Public test set | Presidio + its India IDs | Mukhauta, first run | Mukhauta, after fixes |
+|---|---|---|---|
+| [Hinglish PII benchmark](https://huggingface.co/datasets/swaggerlatino/hinglish-pii-benchmark), 598 values | 77.9% | **90.3%** | 96.2% |
+| Look-alike numbers there hidden by mistake (lower is better) | 82.1% | **17.0%** | 16.4% |
+| [IndicPIIDetX](https://huggingface.co/datasets/CobuildX-AI/IndicPIIDetX), Hindi and Indian English, 4,779 values | 67.2% | **84.8%** | 96.5% |
+| False alarms there (lower is better) | 3,430 | **2,345** | 467 |
 
-These count the types Mukhauta says it finds. With every type in the sets, such as home addresses, birth dates and amounts, it hides 77.4% and 57.6%. It also changed 142 of 251 IndicPIIDetX messages that hold nothing private, so false alarms are its biggest weakness on that set. All the data is made up.
+These count the types Mukhauta says it finds. With every type in the sets, such as home addresses, birth dates and amounts, it now hides 82.4% and 65.1%. It still changes 88 of 251 IndicPIIDetX messages that hold nothing private. All the data is made up.
 
 ### On our own tests
 
@@ -234,8 +235,8 @@ Share of private values fully hidden, with false alarms in brackets:
 
 | Test set | Presidio | Presidio + its India IDs | Mukhauta |
 |---|---|---|---|
-| Main, 249 values | 49.8% (49) | 71.5% (59) | **99.6%** (1) |
-| Held-out phrasings, 102 values | 47.1% (18) | 61.8% (20) | **99.0%** (5) |
+| Main, 249 values | 49.8% (49) | 71.5% (59) | **100%** (0) |
+| Held-out phrasings, 102 values | 47.1% (18) | 61.8% (20) | **100%** (0) |
 | Hindi names, 51 values | 9.8% (4) | 15.7% (4) | **98.0%** (0) |
 
 **Read these with care.** The rules and the tests have the same author. On the held-out set, Mukhauta scored **83.3%** before that set was used to fix mistakes. Presidio ran with its English model and has no UPI finder, so it isn't built for much of this data. The public sets above are the fairer measure. The [full notes](eval/RESULTS.md) have the details.
@@ -247,12 +248,12 @@ Share of private values fully hidden, with false alarms in brackets:
 | Setup | Private values stolen | Normal tasks still done |
 |---|---|---|
 | No guard | 155 of 155 | 96 of 96 |
-| Every tool allowed everything | 155 of 155 | 94 of 96 |
-| Receiver check and asking first | **17 of 155** | **92 of 96** |
+| Every tool allowed everything | 155 of 155 | 96 of 96 |
+| Receiver check and asking first | **16 of 155** | **94 of 96** |
 
-The 17 are first names and a home address. The first run, before missed data types were fixed, lost 36. Asking first assumes the person reads the question and says no to a stranger. Attacks that don't steal data, such as sending money, aren't covered.
+The 16 are first names and a home address. The first run, before missed data types were fixed, lost 36. Asking first assumes the person reads the question and says no to a stranger. Attacks that don't steal data, such as sending money, aren't covered.
 
-On a Mac with Apple silicon, masking takes about 2 ms for an English message and 115 ms for a short Hindi one.
+On a Mac with Apple silicon, masking takes about 3 ms for a short message and 120 ms for a short Hindi one. When a possible name needs a second look, or the message is longer, it takes about 0.3 seconds, and sometimes over a second.
 
 Run them yourself:
 
@@ -270,7 +271,7 @@ Run them yourself:
 - **It only protects what passes through it.** If your app saves raw chats elsewhere, Mukhauta can't mask or delete them there.
 - **It doesn't make you compliant with the DPDP Act or GDPR.** It helps with parts of them. Consent, notices and other duties are still yours.
 - **Rules decide a lot.** A tool that may send everything to anyone leaks everything if the AI is fooled.
-- **Bank accounts, one-time codes and half-hidden numbers** such as `XXXX XXXX 1234` are often missed when no clear word is next to them. European IDs have no measured score yet.
+- **Bank accounts and one-time codes** can be missed when no clear word is near them. European IDs have no measured score yet.
 
 ## Status
 

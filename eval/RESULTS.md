@@ -86,3 +86,25 @@ A value is hidden only if every letter and digit is covered, by a finding of any
 - Presidio ran with its English model and was not asked for dates, places, organisations and links.
 - The obscura page lists scores for other tools. They may leave out different types, so they are not repeated here as a ranking.
 - All values are synthetic. Any score after fixes based on these misses must be reported as such.
+
+## Public test sets, after fixes
+
+Engine bcfdcc1, committed before this run. Same scoring.
+
+| | Presidio + its India IDs | First run | After fixes |
+|---|---|---|---|
+| obscura, types we look for (598) | 77.9% | 90.3% | 96.2% (94.8 to 97.6) |
+| obscura, every type (698) | 67.6% | 77.4% | 82.4% |
+| obscura, look-alike numbers hidden by mistake (324) | 82.1% | 17.0% | 16.4% |
+| obscura, false alarms | 785 | 139 | 61 |
+| indic, types we look for (4,779) | 67.2% | 84.8% | 96.5% (95.9 to 97.2) |
+| indic, every type (7,262) | 51.8% | 57.6% | 65.1% |
+| indic, false alarms | 3,430 | 2,345 | 467 |
+| indic, messages with nothing private that were changed (251) | 175 | 142 | 88 |
+| indic, median time for a message | 13 ms | 19 ms | 293 ms |
+
+- **This is not a blind score.** The fixes were tuned on the separate IndicPIIDetX dev split (376 messages; 84.4% before, 96.5% after). But the first run had also printed up to six misses of each type from both test sets, and they were read before the fixes. The first run is the fair figure.
+- The gain costs time: a second model checks doubtful names.
+- Still weak: bank accounts (73%) and one-time codes (43%) with no clear word nearby on indic. Presidio is a little better on both, at 80% and 66%.
+
+The attack test on this engine: 16 of 155 stolen with careful rules, with or without the receiver check, and 94 of 96 normal tasks done with the receiver check and asking first. Our own three sets: 100%, 100% and 98.0%, with no false alarms.
