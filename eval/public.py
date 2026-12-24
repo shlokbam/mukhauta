@@ -4,6 +4,8 @@
     python eval/public.py find presidio
     python eval/public.py score [-v]        # fast: read the answers and print the tables
 
+Add a set's name to use only that one: obscura, indic or indic-dev.
+
 - obscura: huggingface.co/datasets/swaggerlatino/hinglish-pii-benchmark, Apache-2.0, all 300 messages
 - indic: huggingface.co/datasets/CobuildX-AI/IndicPIIDetX, CC BY 4.0, the test split in Hindi and Indian English
 
@@ -24,12 +26,15 @@ HUB = "https://huggingface.co/datasets/"
 SOURCES = {
     "obscura": "swaggerlatino/hinglish-pii-benchmark/resolve/8441ad905b98ad859e7761fc18569edb5e73f0f9/data/test.jsonl",
     "indic": "CobuildX-AI/IndicPIIDetX/resolve/a7d99d195af917c885a9ba01da98a2427b8c7fdc/data/test.jsonl",
+    # For studying mistakes. The test split above must only be scored, never studied.
+    "indic-dev": "CobuildX-AI/IndicPIIDetX/resolve/a7d99d195af917c885a9ba01da98a2427b8c7fdc/data/dev.jsonl",
 }
 # Types that Mukhauta's India pack says it finds, in the words of each set. Fixed before the first run.
 OURS = {
     "obscura": {"NAME", "PHONE", "AADHAAR", "PAN", "ACCOUNT", "EMAIL", "UPI", "OTP", "CARD", "CVV"},
     "indic": {"PERSON", "PHONE", "AADHAAR", "PAN", "BANK_ACCOUNT", "EMAIL", "UPI_ID", "SECRET", "PAYMENT_CARD", "PASSPORT"},
 }
+OURS["indic-dev"] = OURS["indic"]
 
 
 def load(name):
@@ -70,9 +75,9 @@ def answers(system, name):
     return {a["id"]: a for a in map(json.loads, file.read_text(encoding="utf-8").splitlines())}
 
 
-def find(system):
+def find(system, names):
     detect = None
-    for name in SOURCES:
+    for name in names:
         rows, done = load(name), answers(system, name)
         with (DATA / f"{name}.{system}.jsonl").open("a", encoding="utf-8") as out:
             for i, row in enumerate(rows):
@@ -123,8 +128,8 @@ def interval(judged, kinds, rounds=1000):
     return f"{shares[25]:.1%} to {shares[-26]:.1%}"
 
 
-def score(show):
-    for name in SOURCES:
+def score(show, names):
+    for name in names:
         rows = load(name)
         everything = {kind for r in rows for kind, *_ in r["values"]}
         print(f"\n== {name}: {len(rows)} messages, {sum(len(r['values']) for r in rows)} private values")
@@ -164,9 +169,10 @@ def score(show):
 
 
 if __name__ == "__main__":
+    chosen = [name for name in SOURCES if name in sys.argv] or ["obscura", "indic"]
     if sys.argv[1:2] == ["find"] and sys.argv[2:3] in (["mukhauta"], ["presidio"]):
-        find(sys.argv[2])
+        find(sys.argv[2], chosen)
     elif sys.argv[1:2] == ["score"]:
-        score("-v" in sys.argv)
+        score("-v" in sys.argv, chosen)
     else:
         sys.exit(__doc__)

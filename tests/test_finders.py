@@ -270,3 +270,76 @@ def test_ordinary_numbers_stay(text):
 ])
 def test_values_inside_printed_data(text, expected):
     assert found(text) == expected
+
+
+@pytest.mark.parametrize("text, kind, value", [
+    ("My Aadhaar number is XXXX XXXX 1234.", "AADHAAR", "XXXX XXXX 1234"),
+    ("aadhaar: ********8038", "AADHAAR", "********8038"),
+    ("Aadhaar ****-****-4043 hai", "AADHAAR", "****-****-4043"),
+    ("card 512947xxxxxx0276 is blocked", "CARD", "512947xxxxxx0276"),
+    ("Card holder, **** **** **** 8015", "CARD", "**** **** **** 8015"),
+    ("My account number is XX5260.", "ACCOUNT", "XX5260"),
+    ("ending in ******0502, will", "ACCOUNT", "******0502"),
+])
+def test_half_hidden_numbers(text, kind, value):
+    assert [(f.type, text[f.start:f.end]) for f in find_ids(text)] == [(kind, value)]
+
+
+@pytest.mark.parametrize("text", ["size XXL 2023", "2 x 1234", "5*1234", "**1234 reasons**", "xx", "XXXX", "** 500 off **", "10x1000"])
+def test_not_half_hidden_numbers(text):
+    assert find_ids(text) == []
+
+
+@pytest.mark.parametrize("text, value", [
+    ("Loan EMI bounce hua, 88819683251 mein balance kam tha", "88819683251"),
+    ("खाता नंबर 35054325462920 पर 5000", "35054325462920"),
+    ("बैंक खाता संख्या: 1430836535298124", "1430836535298124"),
+    ("NEFT to 100392607736647 failed", "100392607736647"),
+])
+def test_account_near_a_bank_word(text, value):
+    assert value in [text[f.start:f.end] for f in find_ids(text)]
+
+
+@pytest.mark.parametrize("text", ["bank txn ref 984822416353", "NEFT UTR: 98482241635312", "bank order no 55098482241635", "EMI is Rs 123456789", "roll number 80428308612345"])
+def test_other_long_numbers_near_a_bank_word(text):
+    assert find_ids(text) == []
+
+
+@pytest.mark.parametrize("text, value", [
+    ("OTP aaya tha 139374 lekin app accept na", "139374"),
+    ("The OTP for verification is 508565.", "508565"),
+    ("आपका ओटीपी 935088 है", "935088"),
+])
+def test_one_time_code_in_a_sentence(text, value):
+    assert [(f.type, text[f.start:f.end]) for f in find_ids(text)] == [("SECRET", value)]
+
+
+@pytest.mark.parametrize("text", ["OTP nahi aaya, order 139374 ka", "No OTP for Rs 5000", "OTP aaya. 110001 pin code", "otp expired\n202412"])
+def test_other_numbers_after_a_code_word(text):
+    assert find_ids(text) == []
+
+
+@pytest.mark.parametrize("text", ["I have my passport, M5060245, and", "K8899917 is my ID", "पास G6204115 और"])
+def test_passport_shape(text):
+    assert [f.type for f in find_ids(text)] == ["PASSPORT"]
+
+
+def test_passport_shape_after_order():
+    assert find_ids("order no: K8899917") == []
+
+
+@pytest.mark.parametrize("text", ["unka कार्ड 8267115196965369 swipe", '{"pan":"8248401527296623","exp":"11/30","cvv":"123"}'])
+def test_card_with_a_wrong_digit(text):
+    assert "CARD" in [f.type for f in find_ids(text)]
+
+
+def test_phone_inside_an_encoded_link():
+    text = "To=%2B917130668445&Body=hi"
+    assert [(f.type, text[f.start:f.end]) for f in find_ids(text)] == [("PHONE", "917130668445")]
+
+
+@pytest.mark.parametrize("text", ["X" * 20000, "*" * 20000, "x-" * 10000, "* " * 10000, "otp " * 5000, "otp" + " a" * 10000, "bank 1" * 4000, "X1" * 10000])
+def test_new_patterns_stay_fast(text):
+    start = time.perf_counter()
+    find_ids(text)
+    assert time.perf_counter() - start < 1

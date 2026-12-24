@@ -15,7 +15,9 @@ _HINTS = {
     "PAN": r"\bpan\b|permanent account|पैन",
     "PHONE": r"\b(?:tele)?phone\b|\bfone\b|\bmob(?:ile)?\b|\bcall\b|\bwhats?app\b|\bcontact\b|फ़ोन|फोन|मोबाइल|व्हाट्सएप",
     "UPI": r"\bupi\b|\bvpa\b|\bg(?:oogle )?pay\b|\bphonepe\b|\bpaytm\b|\bbhim\b|यूपीआई",
-    "CARD": r"\b(?:credit|debit|atm|bank) card\b|\bcard (?:no|number)\b|\bvisa\b|\bmastercard\b|\brupay\b|क्रेडिट|डेबिट",
+    "CARD": r"\b(?:credit|debit|atm|bank) card\b|\bcard (?:no|number)\b|\bvisa\b|\bmastercard\b|\brupay\b|क्रेडिट|डेबिट"
+            r"|(?<!aadhaar )(?<!aadhar )(?<!adhar )(?<!pan )\bcard\b|(?<!आधार )(?<!पैन )कार्ड|\bcvv\b",
+    "ACCOUNT": r"\b(?:bank|account|acct|a/c|savings?|balance|passbook|neft|imps|rtgs|emi)\b|बैंक|खात[ाे]|एनईएफटी",
     "IBAN": r"\biban\b|\b(?:recipient|sender|payee|beneficiary)\b",
     "NATIONAL_ID": r"\b(?:dni|nie|nif|nir|insee)\b|codice fiscale|s[ée]curit[ée] sociale|\bnational id\b",
     "SECRET": r"\bpass(?:word|code|phrase|wd)\b|\bpwd\b|\bapi[ _-]?key\b|\bsecret\b|\btoken\b|पासवर्ड",
@@ -72,6 +74,16 @@ def _score_card(match):
     return 0.5 if len(digits) == 16 and len(value) == 19 else 0.1
 
 
+def _half_hidden(*lengths):
+    """XXXX XXXX 1234: the length says what it was. A nearby word can say it too."""
+    return lambda match: 0.9 if len(re.sub(r"[ -]", "", match.group())) in lengths else 0
+
+
+def _score_secret(match):
+    start = match.start("value")
+    return 0 if _LOOKALIKE_BEFORE.search(match.string[max(0, start - _BEFORE):start]) else 0.9
+
+
 def _score_iban(match):
     value = match.group().replace(" ", "").upper()
     number = "".join(str(int(c, 36)) for c in value[4:] + value[:4])
@@ -121,23 +133,34 @@ _KEYS = (
 )
 
 # Values with no shape of their own, right after the words that name them: "passport_number: M1234567".
-_IS = r"(?:[\s_]*(?:\b|_)(?:no|num|number|is|hai)(?![^\W_])|[\s_]*[\"']?[.:#=\-])*[\s_]*[\"']?"
+_IS = r"(?:[\s_]*(?:\b|_)(?:no|num|number|is|hai|नंबर|नं|संख्या|है)(?![^\W_])|[\s_]*[\"']?[.:#=\-])*[\s_]*[\"']?"
 
 
 def _named(words, value):
     return rf"(?i)(?<![^\W_])(?:{words})(?![^\W_]){_IS}(?P<value>{value})(?!\w)"
 
 
-_CODE = r"otp|one[ _-]?time[ _](?:password|code|pin)|(?:security|verification|login)[ _]code|cvv|(?:upi|atm)[ _]pin"
+_CODE = r"otp|ओटीपी|one[ _-]?time[ _](?:password|code|pin)|(?:security|verification|login)[ _]code|cvv|(?:upi|atm)[ _]pin"
+
+_HALF_HIDDEN = [
+    r"(?<![\w*•])(?:\d{4,6}[ -]?)?(?:[xX*•][ -]?){4,14}\d{2,4}(?![\w*])",
+    r"(?<!\w)[xX]{2,3}\d{3,4}(?!\w)",
+]
 
 _FINDERS = [
     ("PASSPORT", lambda match: 0.8, [_named("passport", r"[A-Z]{1,3}\d{6,8}")]),
-    ("ACCOUNT", lambda match: 0.8, [_named(r"account|acct|a/c|खाता", r"\d{9,18}")]),
+    ("PASSPORT", lambda match: 0.6, [r"(?<![\w@/\-])[A-PR-WY]\d{7}(?!\w)"]),  # the shape of an Indian passport number
+    ("AADHAAR", _half_hidden(12), _HALF_HIDDEN),
+    ("CARD", _half_hidden(15, 16), _HALF_HIDDEN),
+    ("ACCOUNT", lambda match: 0.5, _HALF_HIDDEN),
+    ("ACCOUNT", lambda match: 0, [r"(?<![\w+.])\d{9,18}(?!\w)"]),  # only near a word such as "bank"
+    ("ACCOUNT", lambda match: 0.8, [_named(r"account|acct|a/c|खात[ाे]", r"\d{9,18}")]),
     ("NATIONAL_ID", lambda match: 0.7, [_named(r"(?<!order )(?<!order_)id[ _](?:no|number)", r"(?=[A-Z]*\d)[A-Z\d]{6,15}")]),
     ("PHONE", lambda match: 0.8, [_named("(?:tele)?phone|mobile", r"\(?\d{3}\)?[ .\-]\d{3}[ .\-]\d{4}")]),
-    ("SECRET", lambda match: 0.9, [
+    ("SECRET", _score_secret, [
         _named(_CODE, r"\d{3,8}"),
         rf"(?i)(?<!\w)(?P<value>\d{{4,8}}) (?:is|hai) (?:(?:your|the|my|mera|aapka) )?(?:{_CODE})(?!\w)",
+        rf"(?i)(?<![^\W_])(?:otp|ओटीपी)(?![^\W_])[^\d\n.]{{1,30}}(?<!\d)(?P<value>\d{{6}}|(?!19|20)\d{{4}})(?![\w\-]|[ .,]\d)",
         _named(r"secret[ _](?:key|code)", r"(?=[A-Z]*\d)[A-Z\d]{4,64}"),
     ]),
     ("SECRET", lambda match: 0.99, [
@@ -161,6 +184,7 @@ _FINDERS = [
     ("PHONE", _score_phone, [
         r"(?<![\w+])(?P<prefix>(?:\+?91[ -]?|0)?)(?P<number>[6-9]\d(?:[ -]?\d){8})(?![\w@])",
     ]),
+    ("PHONE", lambda match: 0.9, [r"(?i)(?<=%2B)91[6-9]\d{9}(?!\d)"]),  # a plus sign inside a link
     ("PHONE", _score_foreign_phone, [r"(?<![\w+])\+(?!91)\d{1,3}(?:[ .\-]?\(?\d{1,4}\)?){2,6}(?!\w)"]),
     ("CARD", _score_card, [
         r"(?<![\w+])\d{4}([ -])\d{4}\1\d{4}\1\d{4}(?!\w)",
@@ -217,6 +241,9 @@ def _why(kind, value, hint):
 def _nearby(kind, text, start, end):
     before, after = text[max(0, start - _BEFORE):start], text[end:end + _AFTER]
     hint = _HINTS.get(kind)
+    # Many other long numbers stand near the word "bank".
+    if kind == "ACCOUNT" and _LOOKALIKE_BEFORE.search(before):
+        return -_LOOKALIKE
     if hint and (hint.search(before) or hint.search(after)):
         return _HINT
     return -_LOOKALIKE if _LOOKALIKE_BEFORE.search(before) else 0
