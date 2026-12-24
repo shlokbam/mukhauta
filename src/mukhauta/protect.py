@@ -7,20 +7,43 @@ from .stream import ClaudeReader, OpenAIReader, open_stream
 
 _KEEP = {"role", "type", "id", "tool_call_id", "tool_use_id", "is_error", "cache_control"}
 _REMEMBER = 5000
+_ONLY = "only OpenAI-style clients, Claude clients and LangChain's ChatOpenAI can be protected"
 
 
 def protect(guard, client, user, chat):
-    """Wrap an OpenAI-style client (OpenAI, Groq and others) or a Claude client."""
+    """Wrap an OpenAI-style client (OpenAI, Groq and others), a Claude client or LangChain's ChatOpenAI."""
+    if hasattr(client, "root_client") and hasattr(client, "root_async_client"):
+        return _langchain(guard, client, user, chat)
     masker = _Masker(guard, user, chat)
     completions = getattr(getattr(client, "chat", None), "completions", None)
     if completions is not None:
-        create = _guarded(completions.create, masker, _send_openai, _open_openai, OpenAIReader)
-        return _Closed("client", chat=_Closed("client.chat", completions=_Closed("client.chat.completions", create=create)))
+        offered = {"create": _guarded(completions.create, masker, _send_openai, _open_openai, OpenAIReader)}
+        raw = getattr(completions, "with_raw_response", None)
+        if raw is not None:
+            offered["with_raw_response"] = _Closed("client.chat.completions.with_raw_response", create=_guarded(
+                raw.create, masker, _send_openai, _open_openai, OpenAIReader, raw=True))
+        about = {"base_url": client.base_url} if hasattr(client, "base_url") else {}
+        if hasattr(client, "with_options"):
+            about["with_options"] = lambda **options: protect(guard, client.with_options(**options), user, chat)
+        return _Closed("client", chat=_Closed("client.chat", completions=_Closed("client.chat.completions", **offered)), **about)
     messages = getattr(client, "messages", None)
     if messages is not None and hasattr(messages, "create"):
         return _Closed("client", messages=_Closed("client.messages", create=_guarded(
             messages.create, masker, _send_claude, _open_claude, ClaudeReader)))
-    raise TypeError("only OpenAI-style and Claude clients can be protected")
+    raise TypeError(_ONLY)
+
+
+def _langchain(guard, model, user, chat):
+    """A copy of the model that has only protected clients: normal and async, so neither can go around the guard."""
+    if model.root_client is None and model.root_async_client is None:
+        raise TypeError("protect the ChatOpenAI model itself, made without its own client")
+    clients = {}
+    for root, used in (("root_client", "client"), ("root_async_client", "async_client")):
+        real = getattr(model, root)
+        safe = _Closed(root) if real is None else protect(guard, real, user, chat)
+        clients[root] = safe
+        clients[used] = _Closed(used) if real is None else safe.chat.completions
+    return model.model_copy(update=clients)
 
 
 class _Closed:
@@ -33,10 +56,13 @@ class _Closed:
         raise AttributeError(f"{self._path}.{name} is not protected by Mukhauta, so it is blocked")
 
 
-def _guarded(create, masker, send, open_whole, reader):
+def _guarded(create, masker, send, open_whole, reader, raw=False):
     def call(**options):
-        def open_reply(masker, reply):
+        def open_one(masker, reply):
             return open_stream(masker, reply, reader) if options.get("stream") else open_whole(masker, reply)
+
+        def open_reply(masker, reply):
+            return _raw(reply, lambda: open_one(masker, reply.parse())) if raw else open_one(masker, reply)
 
         reply = create(**send(masker, options))
         if inspect.isawaitable(reply):
@@ -46,6 +72,18 @@ def _guarded(create, masker, send, open_whole, reader):
         return open_reply(masker, reply)
 
     return call
+
+
+def _raw(reply, open_it):
+    """The library's raw reply, with only what holds no message: the headers, and the checked reply."""
+    opened = []
+
+    def parse():
+        if not opened:  # once, so nobody is asked twice about the same tool call
+            opened.append(open_it())
+        return opened[0]
+
+    return _Closed("raw_response", parse=parse, headers=reply.headers, status_code=reply.status_code)
 
 
 class _Masker:

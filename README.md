@@ -80,11 +80,13 @@ Wrap your AI client. The rest of your agent stays the same:
 
 ```python
 from openai import OpenAI
-from mukhauta import Guard
+from mukhauta import LABELS_NOTE, Guard
 
 guard = Guard.local(app="loan-agent", tools={"check_loan": ["PAN"]})
 client = guard.protect(OpenAI(), user="user-42", chat="chat-1")
 ```
+
+Add `LABELS_NOTE` to your system prompt. It tells the AI to use a label like the real detail. Without it, some AIs think `<PAN_1>` is a form nobody filled in, and stop.
 
 - Everything `client` sends is masked, and replies come back with the real values for your user.
 - When the AI calls a tool, the arguments hold real values only if your rule allows it. Here `check_loan` gets the real PAN, and any other tool gets `<PAN_1>`.
@@ -94,6 +96,38 @@ client = guard.protect(OpenAI(), user="user-42", chat="chat-1")
 - `Guard.local` keeps an encrypted vault in `~/.mukhauta` on your computer. Its key sits beside it, so on a server set `MUKHAUTA_MASTER_KEY` from a secret store.
 
 See [a complete agent](https://github.com/shlokbam/mukhauta/blob/main/examples/protect_agent.py). For a 13 MB install without the language models, run `pip install mukhauta` and use `names="basic"`. It still finds IDs, phones, emails, cards and keys, but only names that are introduced, as in "my name is ...".
+
+## LangChain, LangGraph and Pydantic AI
+
+**LangChain and LangGraph:** protect the model, then use it as usual. Normal, async and streaming calls are all covered.
+
+```python
+from langchain.agents import create_agent
+from langchain_openai import ChatOpenAI
+
+model = guard.protect(ChatOpenAI(model="gpt-5-mini"), user="user-42", chat="chat-1")
+agent = create_agent(model, tools=[check_loan], system_prompt=LABELS_NOTE)
+```
+
+**Pydantic AI:** protect the client, then give it to the model.
+
+```python
+from openai import AsyncOpenAI
+from pydantic_ai import Agent
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
+
+client = guard.protect(AsyncOpenAI(), user="user-42", chat="chat-1")
+agent = Agent(OpenAIChatModel("gpt-5-mini", provider=OpenAIProvider(openai_client=client)),
+              instructions=LABELS_NOTE, tools=[check_loan])
+```
+
+- Protect one model per user and chat, so one person's data never mixes with another's.
+- Tool rules use the tool's name, so `check_loan` here is the same `check_loan` as in your rules.
+- With LangChain, only `ChatOpenAI` can be protected, which also covers servers that speak the OpenAI format through `base_url`. Its Responses API and `json_schema` output are blocked, not sent.
+- **Tracing sees real values.** LangSmith, Logfire and similar tools record inside your app, before Mukhauta hides anything. Turn them off, or run them yourself.
+
+[All four styles in one file](https://github.com/shlokbam/mukhauta/blob/main/examples/frameworks.py), with a check of everything that was sent to the AI.
 
 ## Check who gets the data
 
@@ -290,6 +324,7 @@ Run them yourself:
 - [x] Chat website
 - [x] Streaming replies
 - [x] `pip install mukhauta`
+- [x] LangChain, LangGraph and Pydantic AI
 - [ ] Public demo online
 - [ ] Proxy, so companies can add it by changing one address
 

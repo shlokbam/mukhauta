@@ -18,6 +18,13 @@ _SURE = 0.75
 _LETTER = r"[\w\u0900-\u0963]"  # Hindi vowel signs are not \w
 
 
+# For the agent's system prompt. Without it, some AIs take a label for a form that nobody filled in, and stop.
+LABELS_NOTE = (
+    "Private details have been replaced by labels in angle brackets, such as <PAN_n>, where n is a number. Use a "
+    "label as if it were the real detail: copy it exactly, also into tool calls, and never ask for the real one."
+)
+
+
 class MaskError(Exception):
     """Masking failed, so the text must not be sent to the AI."""
 

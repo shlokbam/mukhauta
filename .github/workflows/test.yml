@@ -31,3 +31,14 @@ jobs:
         if: always()
       - run: python eval/hindi_cutoff.py
         if: always()
+
+  # The agent frameworks change often, and need no language models here.
+  frameworks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -e . pytest langchain langchain-openai langgraph "pydantic-ai-slim[openai]"
+      - run: python -m pytest -q tests/test_frameworks.py -rs
