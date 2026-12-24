@@ -23,14 +23,17 @@ class Policy:
 
 
 def load_policy(source):
-    """A ready pack ("dpdp", "gdpr") or the path of a company's own file."""
+    """A ready pack ("dpdp", "gdpr"), the path of a company's own file, or the same settings as a dictionary."""
     if isinstance(source, Policy):
         return source
     if isinstance(source, str) and source in _READY:
         return _build(_read(_PACKS / f"{source}.yaml"))
-    if not isinstance(source, (str, Path)) or not Path(source).is_file():
+    if isinstance(source, dict):
+        settings = dict(source)
+    elif isinstance(source, (str, Path)) and Path(source).is_file():
+        settings = _read(Path(source))
+    else:
         raise PolicyError(f"there is no policy file or pack called {source!r}. Ready packs: {', '.join(_READY)}")
-    settings = _read(Path(source))
     base = settings.pop("extends", None)
     if base is not None:
         if base not in _READY:

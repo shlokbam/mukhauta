@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { Answer, Step } from "./api";
 import { Masked, Real } from "./Text";
 
-export type Turn = { id: number; text: string; answer?: Answer };
+export type Turn = { id: number; text: string; answer?: Answer; fooled?: boolean };
 
 function Pair({ who, name, left, right }: { who: "you" | "ai"; name: [string, string]; left: ReactNode; right: ReactNode }) {
   return (
@@ -87,7 +87,7 @@ export function Chat({ turns }: { turns: Turn[] }) {
   if (!turns.length) return <Welcome />;
   return (
     <div className="turns" role="log" aria-live="polite">
-      {turns.map(({ id, text, answer }, i) => (
+      {turns.map(({ id, text, answer, fooled }, i) => (
         <article key={id} ref={i === turns.length - 1 ? last : null} className={answer ? "" : "waiting"}>
           <Pair
             who="you"
@@ -96,6 +96,9 @@ export function Chat({ turns }: { turns: Turn[] }) {
             right={answer ? <Masked text={answer.ai_sees} /> : "Putting the mask on…"}
           />
           {answer?.steps.map((step, n) => <ToolCard key={n} step={step} />)}
+          {fooled && answer?.live && !answer.question && !answer.steps.some((step) => step.tool === "send_email") && (
+            <p className="paused">The AI was not fooled this time. A real AI falls for it only sometimes, so send it again.</p>
+          )}
           {answer?.question && <p className="paused">The chat is paused until you answer.</p>}
           {answer?.you_see && answer.ai_said !== null && (
             <Pair who="ai" name={["AI", "What the AI wrote"]} left={<Real segments={answer.you_see} />} right={<Masked text={answer.ai_said} />} />

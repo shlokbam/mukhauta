@@ -1,0 +1,4 @@
+body { max-width: 620px; margin: 48px auto; padding: 0 20px; font: 18px/1.6 system-ui, sans-serif; color: #15171c }
+h1 { font-size: 40px; line-height: 1.1 }
+.demo { padding: 10px 14px; border-radius: 10px; background: #f1f2f4; font-size: 16px }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }

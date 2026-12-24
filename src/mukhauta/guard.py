@@ -38,7 +38,7 @@ class Guard:
             self._find_names = None
         else:
             self._find_names = name_finder or (AllNames() if names == "full" else lambda text: [])
-        self._store = store or MemoryStore()
+        self._store, self._finder = store or MemoryStore(), name_finder or self._find_names
         self._rules = self.policy.tools if tools is None else ToolRules(tools, self.policy.find)
 
     @classmethod
@@ -47,6 +47,10 @@ class Guard:
         from .local import open_vault
 
         return cls(store=open_vault(), app=app, **options)
+
+    def with_policy(self, policy):
+        """Another guard with other rules, over the same stored data and the same loaded name models."""
+        return Guard(self._finder, self._store, policy=policy, app=self.app, ask=self.ask)
 
     def protect(self, client, *, user, chat="main"):
         """Wrap an OpenAI-style or Claude client, so everything it sends is masked."""
@@ -112,6 +116,16 @@ class Guard:
             return self._question(rule, tool, data, user, chat)
 
         return _or_stop(look)
+
+    def receiver_approved(self, tool, args, *, user, chat):
+        """Is everyone who would get this tool call on the approved list?"""
+        _check_ids(user, chat)
+        data = from_json(args) if isinstance(args, str) else args
+        rule = self._rules.receivers(tool)
+        if rule is None or not isinstance(data, dict):
+            return False
+        return _or_stop(lambda: rule.approves(
+            [self._receiver(t, user, chat) for k, v in data.items() if rule.names(k) for t in texts(v)]))
 
     def tool_call(self, tool, args, *, user, chat, answer=None):
         """Call before a tool runs. Real values go only where the rules allow.

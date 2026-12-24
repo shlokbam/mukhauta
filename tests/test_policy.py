@@ -152,3 +152,11 @@ def test_export_is_json_a_user_can_take_away(store):
     guard.mask("pan ABCPE1234F", **ME)
     data = json.loads(guard.export("u1"))
     assert data["data"][0]["value"] == "ABCPE1234F" and data["history"][0]["action"] == "masked"
+
+
+def test_rules_can_be_a_dictionary():
+    guard = Guard(name_finder=lambda t: [], policy={"extends": "dpdp", "name": "mine", "find": ["PAN"], "tools": {"loan": ["PAN"]}})
+    assert guard.mask("PAN ABCPE1234F, 9876543210", user="u", chat="c").text == "PAN <PAN_1>, 9876543210"
+    assert guard.tool_call("loan", {"p": "<PAN_1>"}, user="u", chat="c") == {"p": "ABCPE1234F"}
+    with pytest.raises(PolicyError):
+        Guard(policy={"extends": "dpdp", "surprise": 1})

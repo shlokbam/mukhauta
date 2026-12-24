@@ -57,7 +57,11 @@ npm --prefix web/ui run build
 
 Open http://localhost:8000. Without an AI key it uses scripted replies, but the masking is real.
 
-For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. For real web search, add a free [Tavily](https://tavily.com) key too; without one, search gives sample answers. The loan checker and email are always **pretend**. In the "Fool the AI" sample, a scripted AI obeys a trap page we planted, so you always see what happens when an AI is fooled.
+For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. For real web search, add a free [Tavily](https://tavily.com) key too; without one, search gives sample answers. The loan checker is always **pretend**.
+
+- **Fool the AI:** a live AI, without the usual warning about pages that give orders, reads a page with an order that people can't see. If the AI obeys, Mukhauta stops and asks you.
+- **Rules:** choose what is hidden, what each tool may use and who is approved. Save, and the site starts again with your rules. The page also shows them as the file a developer would write.
+- **Real email:** pretend by default. To send from your own Gmail, put `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` in `.env`. This only works while the site runs on your own computer, and it always asks before writing to someone new.
 
 ## Protect your own agent
 
@@ -96,7 +100,7 @@ def ask(question):  # called only when private data would go to a receiver that 
 guard = Guard(ask=ask, tools={"send_email": {
     "data": ["PAN"],
     "receiver": ["to", "cc", "bcc"],   # the arguments that say who gets it
-    "only_to": ["@mybank.com"],        # a whole domain, or one exact address
+    "only_to": ["@mybank.com"],        # a whole domain, one exact address, or a website: "https://mybank.com"
     "otherwise": "ask",                # or "keep": send the label instead
 }})
 ```
@@ -212,6 +216,20 @@ The time limits apply when your app runs `guard.clean_up()`, so call it once a d
 
 ## Results
 
+### On test sets made by other people
+
+The first run, with the engine as it was and the scoring rules saved beforehand. A value counts as hidden only if no letter or digit of it is visible.
+
+| Public test set | Presidio + its India IDs | Mukhauta |
+|---|---|---|
+| [Hinglish PII benchmark](https://huggingface.co/datasets/swaggerlatino/hinglish-pii-benchmark), 598 values | 77.9% | **90.3%** |
+| Look-alike numbers there hidden by mistake (lower is better) | 82.1% | **17.0%** |
+| [IndicPIIDetX](https://huggingface.co/datasets/CobuildX-AI/IndicPIIDetX), Hindi and Indian English, 4,779 values | 67.2% | **84.8%** |
+
+These count the types Mukhauta says it finds. With every type in the sets, such as home addresses, birth dates and amounts, it hides 77.4% and 57.6%. It also changed 142 of 251 IndicPIIDetX messages that hold nothing private, so false alarms are its biggest weakness on that set. All the data is made up.
+
+### On our own tests
+
 Share of private values fully hidden, with false alarms in brackets:
 
 | Test set | Presidio | Presidio + its India IDs | Mukhauta |
@@ -220,7 +238,7 @@ Share of private values fully hidden, with false alarms in brackets:
 | Held-out phrasings, 102 values | 47.1% (18) | 61.8% (20) | **99.0%** (5) |
 | Hindi names, 51 values | 9.8% (4) | 15.7% (4) | **98.0%** (0) |
 
-**Read these with care.** The rules and the tests have the same author. On the held-out set, Mukhauta scored **83.3%** before that set was used to fix mistakes. Presidio ran with its English model and has no UPI finder, so it isn't built for much of this data. Tests written by other people are still needed. The [full notes](eval/RESULTS.md) have the details.
+**Read these with care.** The rules and the tests have the same author. On the held-out set, Mukhauta scored **83.3%** before that set was used to fix mistakes. Presidio ran with its English model and has no UPI finder, so it isn't built for much of this data. The public sets above are the fairer measure. The [full notes](eval/RESULTS.md) have the details.
 
 ### When the AI is fooled
 
@@ -242,6 +260,7 @@ Run them yourself:
 .venv/bin/pip install pytest
 .venv/bin/python -m pytest
 .venv/bin/python eval/run.py -v
+.venv/bin/python eval/public.py find mukhauta && .venv/bin/python eval/public.py score
 .venv/bin/pip install agentdojo==0.1.35 && .venv/bin/python eval/attacks.py -v
 ```
 
@@ -251,7 +270,7 @@ Run them yourself:
 - **It only protects what passes through it.** If your app saves raw chats elsewhere, Mukhauta can't mask or delete them there.
 - **It doesn't make you compliant with the DPDP Act or GDPR.** It helps with parts of them. Consent, notices and other duties are still yours.
 - **Rules decide a lot.** A tool that may send everything to anyone leaks everything if the AI is fooled.
-- **Cards, passports, bank accounts, European IDs and secrets** have unit tests but no measured score yet.
+- **Bank accounts, one-time codes and half-hidden numbers** such as `XXXX XXXX 1234` are often missed when no clear word is next to them. European IDs have no measured score yet.
 
 ## Status
 

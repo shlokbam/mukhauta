@@ -83,6 +83,30 @@ mark.lit.label { box-shadow: 0 0 0 2px var(--ink) }
 .shut .lock path { stroke: #fff }
 .shut .lock rect { fill: #fff }
 
+.message { font-size: 17px !important; font-weight: 500 !important; max-height: 8em; padding-block: 3px; overflow: auto; white-space: pre-wrap }
+.rules .mine { padding-bottom: 110px }
+fieldset { margin: 22px 0 0; padding: 0; border: 0 }
+legend { padding: 0; font-size: 19px; font-weight: 700; margin-bottom: 6px }
+.rules fieldset p { margin: 12px 0 6px; font-size: 16px }
+.kinds { display: flex; flex-wrap: wrap; gap: 8px }
+.check { display: inline-flex; align-items: center; gap: 9px; min-height: 42px; padding: 4px 15px 4px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer }
+.check:has(:checked) { box-shadow: inset 0 0 0 1.5px var(--ink) }
+.check:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink) }
+.data .approved { margin: 0; gap: 6px }
+.data .approved li { padding: 4px 6px 4px 16px; font-weight: 600; overflow-wrap: anywhere }
+.data .approved .none { padding-block: 10px; font-weight: 450; color: var(--soft) }
+.approved button { min-height: 38px; padding: 0 12px; border-radius: 9px; color: var(--soft); font-weight: 550 }
+.approved button:hover { background: var(--shade); color: var(--ink) }
+.add { display: flex; gap: 8px; margin-top: 8px }
+.add input { flex: 1; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; color: inherit; background: #fff }
+.add input::placeholder { color: var(--soft); opacity: 1 }
+.rules pre { margin: 14px 0 90px; padding: 18px 20px; border-radius: 14px; background: #fff; font: 15px/1.6 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.rules pre.old { opacity: .45 }
+.savebar { position: fixed; inset: auto 0 0; display: flex; align-items: center; gap: 10px; padding: 12px var(--pad); background: #fff; border-top: 1px solid var(--line) }
+.savebar p { flex: 1 }
+.savebar .problem { color: #b3261e; font-weight: 650 }
+
 .paused { text-align: center; font-weight: 600; margin-block: 20px }
 .question { width: min(500px, 100% - 32px); padding: 26px 28px 24px; border: 0; border-radius: 22px; color: var(--ink); box-shadow: 0 24px 70px #15171c40 }
 .question::backdrop { background: #15171c8c }
@@ -158,6 +182,12 @@ small { display: block; font-size: 16px }
   .foot { grid-template-columns: 1fr; font-size: 14px; margin-top: 6px }
   .foot span + span { padding: 0 }
   .data { grid-template-columns: 1fr; align-content: start }
+  .rules .mine { padding-bottom: 28px }
+  .rules .theirs { padding-bottom: 150px }
+  .rules pre { margin-bottom: 0 }
+  .savebar { flex-wrap: wrap; padding: 10px 16px }
+  .savebar p { flex-basis: 100%; font-size: 15px }
+  .savebar button { flex: 1; padding-inline: 10px }
   .data section { padding: 18px 16px 28px }
   .data .theirs { background: var(--shade) }
 }

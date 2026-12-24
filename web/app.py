@@ -16,10 +16,11 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 from mukhauta import MaskError
 
 from .brain import Busy, fooled, scripted
-from .tools import make_tools
+from .rules import Rules
+from .tools import PAGES, make_tools
 
 HERE = Path(__file__).parent
-POLICY = HERE / "demo.yaml"
+POLICY = Rules().policy()
 SITE = HERE / "ui/dist"
 _LABEL = re.compile(r"(<[A-Z_]+_\d+>)")
 _COOKIE = "mukhauta"
@@ -32,7 +33,7 @@ _CSP = ("default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 
 
 class Message(BaseModel):
     text: str = Field(max_length=1000)
-    fooled: StrictBool = False  # play an AI that obeys a planted web page
+    fooled: StrictBool = False  # use an AI that nobody warned about pages that give orders
 
     @field_validator("text")
     @classmethod
@@ -50,15 +51,16 @@ class Answer(BaseModel):
 class Turn:
     """One message on its way to a reply. It can stop at a question and go on after the answer."""
 
-    def __init__(self, messages, brain, tools, live, why):
-        self.messages, self.brain, self.tools, self.live, self.why = messages, brain, tools, live, why
+    def __init__(self, messages, brain, backup, tools, live, why):
+        self.messages, self.brain, self.backup, self.tools, self.live, self.why = messages, brain, backup, tools, live, why
         self.steps, self.calls, self.rounds = [], [], 0
         self.id = self.question = None
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, guard):
         self.lock = Lock()
+        self.guard, self.rules = guard, Rules()
         self.new_chat()
 
     def new_chat(self):
@@ -67,17 +69,19 @@ class Session:
         self.open = None  # the turn that waits for an answer
 
 
-def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, clock=time.time, secure_cookie=False):
+def create_app(guard, groq=None, *, search=None, mail=None, live_per_day=80, per_hour=60, clock=time.time, secure_cookie=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     sessions, seen, sent = {}, {}, defaultdict(deque)
     live = {"day": None, "used": 0}
     state = Lock()
-    tools, planted = make_tools(search), make_tools(planted=True)
 
-    def ask_groq(messages):
+    def ask_groq(messages, plain=False):
         with state:
             live["used"] += 1
-        return groq(messages)
+        return groq(messages, plain)
+
+    def ask_unwarned(messages):
+        return ask_groq(messages, plain=True)
 
     def may_use_groq():
         with state:
@@ -106,11 +110,11 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
         with state:
             forget_idle()
             seen[user] = clock()
-            return user, sessions.setdefault(user, Session())
+            return user, sessions.setdefault(user, Session(guard))
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
-        if request.method == "POST":
+        if request.method in ("POST", "PUT"):
             size = request.headers.get("content-length", "")
             if not size.isdigit() or int(size) > 20_000:
                 return JSONResponse({"error": "That message is too long."}, 413)
@@ -125,6 +129,10 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
     @app.exception_handler(RequestValidationError)
     async def bad_input(request, error):
         # The default answer repeats what was typed.
+        if request.url.path == "/api/rules":
+            wrong_address = any(e["loc"][-1] == "approved" and e["type"] == "value_error" for e in error.errors())
+            return JSONResponse({"error": "Write an address such as ca@example.com, or a whole domain such as @mybank.example."
+                                 if wrong_address else "These rules could not be saved. Hide at least one kind of detail."}, 422)
         problem = "Answer yes or no." if request.url.path == "/api/answer" else "Type a message of 1 to 1000 characters."
         return JSONResponse({"error": problem}, 422)
 
@@ -145,18 +153,18 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
         user, session = person(request, response)
         with session.lock:
             me = {"user": user, "chat": session.chat}
-            masked = guard.mask(message.text, **me)
+            masked = session.guard.mask(message.text, **me)
             before = session.messages[-_REMEMBER:]
             while before and before[0]["role"] != "user":  # never start in the middle of a tool call
                 before.pop(0)
             asked = [*before, {"role": "user", "content": masked.text}]
             session.open = None  # a question left open is never answered later
-            if message.fooled:
-                turn = Turn(asked, fooled, planted, False, "In this sample, a pretend AI obeys any web page.")
-            elif may_use_groq():
-                turn = Turn(asked, ask_groq, tools, True, None)
+            tools = make_tools(search, mail, request.url.netloc)
+            backup = fooled if message.fooled else scripted
+            if may_use_groq():
+                turn = Turn(asked, ask_unwarned if message.fooled else ask_groq, backup, tools, True, None)
             else:
-                turn = Turn(asked, scripted, tools, False, "No AI key is set." if groq is None else "Today's live AI limit is used up.")
+                turn = Turn(asked, backup, backup, tools, False, "No AI key is set." if groq is None else "Today's live AI limit is used up.")
             return {"you_typed": _typed(message.text, masked), "ai_sees": masked.text, **go_on(session, me, turn)}
 
     @app.post("/api/answer")
@@ -171,12 +179,12 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
 
     def go_on(session, me, turn, allow=None):
         try:
-            _run_turn(guard, me, turn, allow)
+            _run_turn(session.guard, me, turn, allow, always_ask=mail is not None)
         except Busy as problem:
             print(f"Groq did not answer ({problem}), so the reply is scripted")
             # Goes on from the same place, so no tool runs twice.
-            turn.brain, turn.live, turn.why = scripted, False, "The live AI did not answer."
-            _run_turn(guard, me, turn)
+            turn.brain, turn.live, turn.why = turn.backup, False, "The live AI did not answer."
+            _run_turn(session.guard, me, turn, always_ask=mail is not None)
         said = None
         if turn.question:
             session.open, turn.id = turn, secrets.token_urlsafe(16)
@@ -184,8 +192,22 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
             session.messages, said = turn.messages, turn.messages[-1]["content"]
         q = turn.question
         return {"live": turn.live, "why_scripted": turn.why, "steps": turn.steps, "ai_said": said,
-                "you_see": None if q else _opened(guard, me, said),
-                "question": q and {"id": turn.id, "to": q.receivers, "data": [{"type": t, "value": v} for t, v in q.data]}}
+                "you_see": None if q else _opened(session.guard, me, said),
+                "question": q and {"id": turn.id, "real": mail is not None, **q}}
+
+    @app.get("/api/rules")
+    def rules(request: Request, response: Response):
+        _, session = person(request, response)
+        return {"rules": session.rules, "defaults": Rules(), "file": session.rules.file(), "real_email": mail is not None}
+
+    @app.put("/api/rules")
+    def save_rules(new: Rules, request: Request, response: Response):
+        _, session = person(request, response)
+        changed = guard.with_policy(new.policy())
+        with session.lock:
+            session.guard, session.rules = changed, new
+            session.new_chat()  # old messages were hidden under the old rules
+        return {"ok": True}
 
     @app.post("/api/new")
     def new_chat(request: Request, response: Response):
@@ -225,11 +247,28 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
     def page():
         return FileResponse(SITE / "index.html", headers={"Cache-Control": "no-cache"})
 
+    @app.get("/pages/{name}")
+    def web_page(name: str):
+        file = HERE / "pages/page.css" if name == "page.css" else PAGES.get(f"/pages/{name}")
+        return FileResponse(file) if file else JSONResponse({"error": "No such page."}, 404)
+
     app.mount("/assets", StaticFiles(directory=SITE / "assets", check_dir=False))
     return app
 
 
-def _run_turn(guard, me, turn, allow=None):
+def _question(guard, me, tool, args, always_ask):
+    """What the person must answer before this call runs, or None."""
+    q = guard.question(tool, args, **me)
+    if q:
+        to, data = q.receivers, [{"type": kind, "value": value} for kind, value in q.data]
+    elif always_ask and tool == "send_email" and not guard.receiver_approved(tool, args, **me):
+        to, data = [guard.unmask(args["to"], **me)], []  # a real email to someone new, even with nothing private in it
+    else:
+        return None
+    return {"to": to, "data": data, "body": args["body"]}
+
+
+def _run_turn(guard, me, turn, allow=None, always_ask=False):
     """Go on until the AI has replied, or until a tool call needs the person's answer."""
     turn.question = None
     while True:
@@ -240,7 +279,7 @@ def _run_turn(guard, me, turn, allow=None):
                 step, result = None, '{"error": "wrong tool or arguments"}'
             else:
                 if allow is None:
-                    turn.question = guard.question(tool, args, **me)
+                    turn.question = _question(guard, me, tool, args, always_ask)
                     if turn.question:
                         return
                 step, result = _run(guard, me, turn.tools, tool, args, allow)

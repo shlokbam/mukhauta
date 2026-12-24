@@ -3,7 +3,11 @@ export type Step = {
   tool: string; title: string; got_real: boolean; received: Segment[]; result: string;
   decision: "allowed" | "refused" | "approved" | "hidden" | "nothing private" | null;
 };
-export type Question = { id: string; to: string[]; data: { type: string; value: string }[] };
+export type Question = { id: string; to: string[]; data: { type: string; value: string }[]; body: string; real: boolean };
+export type Rules = {
+  hide: string[]; loan_gets_pan: boolean; search_gets_names: boolean; email_may_send: string[]; approved: string[]; new_receiver: "ask" | "keep";
+};
+export type RulesInfo = { rules: Rules; defaults: Rules; file: string; real_email: boolean };
 /** ai_said and you_see are missing while a question is open. */
 export type Reply = {
   live: boolean;
@@ -31,11 +35,13 @@ export async function call<T>(path: string, options?: RequestInit): Promise<T> {
   return body as T;
 }
 
-const post = <T,>(path: string, body: unknown) =>
-  call<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const send = <T,>(method: string, path: string, body: unknown) =>
+  call<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-export const chat = (text: string, fooled: boolean) => post<Answer>("/api/chat", { text, fooled });
-export const reply = (id: string, allow: boolean) => post<Reply>("/api/answer", { id, allow });
+export const chat = (text: string, fooled: boolean) => send<Answer>("POST", "/api/chat", { text, fooled });
+export const reply = (id: string, allow: boolean) => send<Reply>("POST", "/api/answer", { id, allow });
 export const newChat = () => call("/api/new", { method: "POST" });
+export const rules = () => call<RulesInfo>("/api/rules");
+export const saveRules = (rules: Rules) => send("PUT", "/api/rules", rules);
 export const mine = () => call<Mine>("/api/me");
 export const forgetMe = () => call<Receipt>("/api/me", { method: "DELETE" });

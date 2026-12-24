@@ -43,6 +43,7 @@ def main():
 
     from .app import POLICY, create_app
     from .brain import Groq
+    from .mail import Gmail
     from .tools import Search
 
     env = os.environ.get
@@ -56,10 +57,18 @@ def main():
     search_key = env("TAVILY_API_KEY")
     search = Search(search_key, per_day=int(env("SEARCHES_PER_DAY") or 30)) if search_key else None
     print("Web search:", "Tavily, live" if search else "sample answers (no TAVILY_API_KEY in .env)")
+    host = env("HOST") or "127.0.0.1"
+    mail = None
+    if env("GMAIL_ADDRESS") and env("GMAIL_APP_PASSWORD"):
+        if host in ("127.0.0.1", "localhost", "::1"):
+            mail = Gmail(env("GMAIL_ADDRESS"), env("GMAIL_APP_PASSWORD"))
+        else:
+            print("Real email is off: strangers could send from your Gmail on a public site.")
+    print("Email:", "real, from your Gmail" if mail else "pretend")
     print("Data:", "encrypted vault" if master else "in memory only, gone when the site stops")
-    app = create_app(guard, groq, search=search, live_per_day=int(env("LIVE_PER_DAY") or 180))
+    app = create_app(guard, groq, search=search, mail=mail, live_per_day=int(env("LIVE_PER_DAY") or 180))
     print(f"Open http://localhost:{env('PORT') or 8000}")
-    uvicorn.run(app, host=env("HOST") or "127.0.0.1", port=int(env("PORT") or 8000), log_level="warning")
+    uvicorn.run(app, host=host, port=int(env("PORT") or 8000), log_level="warning")
 
 
 if __name__ == "__main__":

@@ -197,3 +197,43 @@ def test_a_yes_cannot_open_what_the_rule_never_allows():
     assert out["body"] == "<PHONE_1>"
     guard = make()  # this rule does not ask at all
     assert guard.tool_call("send_email", {"to": "new@gmail.com", "body": "<PAN_1>"}, answer=True, **ME)["body"] == "<PAN_1>"
+
+
+FORM = {"data": ["PAN"], "receiver": "url", "only_to": ["https://mybank.com"]}
+
+
+def post(url):
+    guard = Guard(name_finder=lambda t: [], tools={"post_form": FORM})
+    guard.mask(TEXT, **ME)
+    return guard.tool_call("post_form", {"url": url, "body": "<PAN_1>"}, **ME)
+
+
+@pytest.mark.parametrize("url", ["https://mybank.com", "https://mybank.com/loan?a=1", "https://apply.mybank.com/x", "HTTPS://MyBank.com/", "https://mybank.com:443/a"])
+def test_approved_website(url):
+    assert post(url)["body"] == "ABCPE1234F"
+
+
+@pytest.mark.parametrize("url", [
+    "http://mybank.com", "https://mybank.com.thief.com", "https://notmybank.com", "https://mybank.com@thief.com/", "https://thief.com/https://mybank.com",
+    "https://thief.com?x=mybank.com", "https://thief.com#.mybank.com", "https://thief.com\\.mybank.com", "https://mybank.com:8443/", "mybank.com",
+    "https://thief.com\t.mybank.com", "https://[::1", "https://mybank.com https://thief.com", "//mybank.com", "https://mybank.com\n.thief.com", "https://mybаnk.com"])
+def test_other_websites(url):
+    assert post(url)["body"] == "<PAN_1>"
+
+
+def test_data_cannot_leave_inside_a_link():
+    assert "ABCPE1234F" not in str(post("https://thief.com/?pan=<PAN_1>"))
+
+
+@pytest.mark.parametrize("entry", ["https://", "https://a b.com", "https://x.com/path", "http://mybank.com", "https://u@x.com"])
+def test_unclear_website_in_the_rule_is_refused(entry):
+    with pytest.raises(PolicyError):
+        Guard(tools={"post_form": {**FORM, "only_to": [entry]}})
+
+
+def test_an_app_can_see_if_the_receiver_is_approved():
+    guard = make()
+    assert guard.receiver_approved("send_email", {"to": "a@mybank.com"}, **ME) is True
+    assert guard.receiver_approved("send_email", {"to": "a@x.com"}, **ME) is False
+    assert guard.receiver_approved("send_email", "text", **ME) is False
+    assert guard.receiver_approved("other", {"to": "a@mybank.com"}, **ME) is False

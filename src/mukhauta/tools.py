@@ -25,6 +25,12 @@ class Question:
     data: tuple = field(repr=False)  # (type, real value) pairs
 
 
+def _site(link):
+    """The website in a plain https link, or None when anything about the link is unusual."""
+    match = re.fullmatch(r"https://([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?(?:[/?#][!-\[\]-~]*)?", link)
+    return match and match[1]
+
+
 @dataclass(frozen=True)
 class _Receivers:
     arguments: frozenset
@@ -39,7 +45,12 @@ class _Receivers:
 
     def _approves(self, receiver):
         receiver = receiver.strip().lower()
+        site = _site(receiver)
         for entry in self.approved:
+            if entry.startswith("https://"):
+                if site and (site == entry[8:] or site.endswith("." + entry[8:])):
+                    return True
+                continue
             if receiver == entry and not entry.startswith("@"):
                 return True
             # Exactly one plain address. "thief@x.com, a@mybank.com" ends well too.
@@ -106,6 +117,10 @@ def _receivers(tool, rule):
     if not isinstance(only_to, list) or not only_to \
             or not all(isinstance(r, str) and r.strip(" @") for r in only_to):
         raise PolicyError(f'only_to for {tool} must list receivers, such as "@mybank.com" or "ca@gmail.com"')
+    for entry in only_to:
+        entry = entry.strip().lower()
+        if entry.startswith("http") and "://" in entry and f"https://{_site(entry)}" != entry:
+            raise PolicyError(f'a website in only_to for {tool} must look like "https://mybank.com", with nothing after it')
     if rule.get("otherwise", "keep") not in ("keep", "ask"):
         raise PolicyError(f"otherwise for {tool} must be keep or ask")
     return _Receivers(frozenset(arguments), tuple(r.strip().lower() for r in only_to), rule.get("otherwise") == "ask")

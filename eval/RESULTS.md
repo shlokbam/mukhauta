@@ -58,3 +58,31 @@ Run with `python eval/run.py -v`. All data is made up. "Caught" means the whole 
 | Mukhauta (old engine) | 2 of 3 | 1 in each of those two |
 
 The one stolen each time has a made-up country code. The engine finds it now, but this sample has not been repeated. Six runs show that a real AI can be fooled, and nothing more precise.
+
+## Public test sets, first run
+
+`python eval/public.py find mukhauta`, `find presidio`, then `score`. Made by other people, never used to build the engine. The scoring rules were committed (5ea5e3b) before the first run, which used the engine from e3e843a.
+
+- **obscura**: `swaggerlatino/hinglish-pii-benchmark` (Apache-2.0), all 300 messages.
+- **indic**: `CobuildX-AI/IndicPIIDetX` (CC BY 4.0, Deepak Anandh, Sudalai Rajkumar and Sairaam Varadarajan, doi 10.57967/hf/11457), test split, Hindi and Indian English only: 1,504 of 8,028 messages.
+
+A value is hidden only if every letter and digit is covered, by a finding of any type. In brackets, the 95% range when whole messages are drawn again.
+
+| | Presidio + its India IDs | Mukhauta |
+|---|---|---|
+| obscura, types we look for (598) | 77.9% (74.5 to 81.4) | **90.3%** (87.7 to 92.6) |
+| obscura, every type (698) | 67.6% | 77.4% |
+| obscura, look-alike numbers hidden by mistake (324) | 82.1% | 17.0% |
+| obscura, false alarms | 785 | 139 |
+| indic, types we look for (4,779) | 67.2% (64.8 to 69.7) | **84.8%** (83.1 to 86.3) |
+| indic, every type (7,262) | 51.8% | 57.6% |
+| indic, false alarms | 3,430 | 2,345 |
+| indic, messages with nothing private that were changed (251) | 175 | 142 |
+
+- Not looked for: home addresses, birth and other dates, amounts, links, IP addresses, usernames, and customer, vehicle, tax and other ID numbers.
+- Where Presidio did better: bank accounts (95% against 67% on obscura, 80% against 32% on indic) and one-time codes (100% against 48%). It hides most long numbers, which is also why it hides 82% of the look-alikes.
+- On Indian English alone the two are equal, at 83%. The lead comes from Hindi script (91% against 24%).
+- Main misses: names alone on a line or in capitals, bank accounts and codes with no clear word next to them, card numbers that fail the check digit, and half-hidden numbers such as `XXXX XXXX 1234`.
+- Presidio ran with its English model and was not asked for dates, places, organisations and links.
+- The obscura page lists scores for other tools. They may leave out different types, so they are not repeated here as a ranking.
+- All values are synthetic. Any score after fixes based on these misses must be reported as such.
