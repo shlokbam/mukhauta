@@ -4,28 +4,34 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mukhauta"
-version = "0.1.0"
+version = "0.2.0"
 description = "Your data wears a mask before it meets the AI."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = [
-    "cryptography>=44",
+dependencies = ["cryptography>=44", "pyyaml>=6"]
+
+[project.scripts]
+mukhauta = "mukhauta.__main__:main"
+
+[project.urls]
+Repository = "https://github.com/shlokbam/mukhauta"
+
+[project.optional-dependencies]
+# Finds people's names, in English, Hinglish and Hindi.
+names = [
     "gliner>=0.2.30,<0.3",
     "huggingface-hub",
     "onnxruntime",
     "presidio-analyzer>=2.2.366,<3",
-    "pyyaml>=6",
     # Newer versions of these two break gliner 0.2.30.
     "torch>=2.6,<2.9",
     "transformers>=4.51,<5",
 ]
-
-[project.optional-dependencies]
-web = ["fastapi>=0.115", "httpx>=0.27", "uvicorn>=0.30"]
+web = ["mukhauta[names]", "fastapi>=0.115", "httpx>=0.27", "uvicorn>=0.30"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["anthropic", "openai", "pytest>=8"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mukhauta"]

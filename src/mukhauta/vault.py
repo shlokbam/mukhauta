@@ -39,6 +39,9 @@ CREATE INDEX IF NOT EXISTS log_ref ON log (ref);
 """
 
 
+_LOG = ("time", "action", "label", "type", "why", "app", "tool")
+
+
 class VaultError(Exception):
     """The vault could not be opened or read. Never contains a stored value."""
 
@@ -58,7 +61,15 @@ class Vault:
         self._mutex = Lock()
         self._keys = _open(self._folder / "keys.db", _KEYS_SCHEMA)
         self._vault = _open(self._folder / "vault.db", _VAULT_SCHEMA)
+        self._add_new_columns()
         self._check_master_key()
+
+    def _add_new_columns(self):
+        """Vaults made before version 0.2 have no app or tool in the log."""
+        with _change(self._vault) as db:
+            have = {row[1] for row in db.execute("PRAGMA table_info(log)")}
+            for column in {"app", "tool"} - have:
+                db.execute(f"ALTER TABLE log ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
     def labels_for(self, user, chat, items):
         """Labels for (type, normal form, value) items, storing the new ones."""
@@ -101,14 +112,25 @@ class Vault:
                     values[label] = person.unlock(row[0], room, label)
             return values
 
-    def record(self, user, action, entries):
+    def known(self, user, chat):
+        """(type, value) for everything hidden so far in this chat."""
+        with self._mutex:
+            person = self._person(user)
+            if person is None:
+                return []
+            room = person.fingerprint("chat", chat)
+            rows = self._vault.execute("SELECT type, value, label FROM items WHERE ref = ? AND chat = ?", (person.ref, room))
+            return [(kind, person.unlock(value, room, label)) for kind, value, label in rows]
+
+    def record(self, user, action, entries, *, app="", tool=""):
         """Add (label, type, why) entries to the log. There is no place for a value."""
         with self._mutex:
             person = self._person(user)
             if person and entries:
                 with _change(self._vault) as db:
-                    db.executemany("INSERT INTO log (time, ref, action, label, type, why) VALUES (?, ?, ?, ?, ?, ?)",
-                                   [(now(), person.ref, action, *entry) for entry in entries])
+                    db.executemany("INSERT INTO log (time, ref, action, label, type, why, app, tool)"
+                                   " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                   [(now(), person.ref, action, *entry, app, tool) for entry in entries])
 
     def my_data(self, user):
         with self._mutex:
@@ -122,8 +144,8 @@ class Vault:
         with self._mutex:
             person = self._person(user)
             rows = person and self._vault.execute(
-                "SELECT time, action, label, type, why FROM log WHERE ref = ? ORDER BY id", (person.ref,))
-            return [dict(zip(("time", "action", "label", "type", "why"), row)) for row in rows or []]
+                f"SELECT {', '.join(_LOG)} FROM log WHERE ref = ? ORDER BY id", (person.ref,))
+            return [dict(zip(_LOG, row)) for row in rows or []]
 
     def clean_up(self, values_before, log_before):
         """Remove what is older than these times. Label numbers are not reused."""

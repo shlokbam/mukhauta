@@ -89,7 +89,7 @@ def test_both_scripts_in_one_message():
 
 
 def test_missing_hindi_model_gives_a_clear_error(tmp_path):
-    with pytest.raises(RuntimeError, match="python -m mukhauta.models"):
+    with pytest.raises(RuntimeError, match="mukhauta setup"):
         HindiNames(folder=tmp_path / "nope")
 
 

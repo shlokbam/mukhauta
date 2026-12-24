@@ -39,10 +39,15 @@ class MemoryStore:
             room = self._users.get(user, {}).get(chat)
             return {label: room.values[label][1] for label in labels if label in room.values} if room else {}
 
-    def record(self, user, action, entries):
+    def known(self, user, chat):
+        with self._lock:
+            room = self._users.get(user, {}).get(chat)
+            return [(kind, value) for kind, value, _ in room.values.values()] if room else []
+
+    def record(self, user, action, entries, *, app="", tool=""):
         with self._lock:
             self._log.setdefault(user, []).extend(
-                {"time": now(), "action": action, "label": label, "type": kind, "why": why}
+                {"time": now(), "action": action, "label": label, "type": kind, "why": why, "app": app, "tool": tool}
                 for label, kind, why in entries)
 
     def my_data(self, user):

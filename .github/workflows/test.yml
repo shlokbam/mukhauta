@@ -19,8 +19,8 @@ jobs:
       - run: npm ci && npm run build
         working-directory: web/ui
       - run: pip install "torch==2.8.0" --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[web]" pytest
-      - run: python -m mukhauta.models
+      - run: pip install -e ".[web]" pytest openai anthropic
+      - run: mukhauta setup
       - run: python -m pytest -q
       - run: python eval/run.py -v
         if: always()

@@ -43,12 +43,18 @@ class PresidioNames:
     """Names found by Presidio with a spaCy model on this machine."""
 
     def __init__(self, model="en_core_web_lg"):
-        import spacy.util
+        try:
+            import presidio_analyzer  # noqa: F401
+            import spacy.util
+        except ImportError:
+            raise RuntimeError(
+                'Finding names needs language models. Run: pip install "mukhauta[names]" and then: mukhauta setup'
+            ) from None
 
         # Checked first because Presidio would otherwise download it by itself.
         if not spacy.util.is_package(model):
             raise RuntimeError(
-                f"The language model {model} is not installed. Run: python -m spacy download {model}"
+                f"The language model {model} is not installed. Run: mukhauta setup"
             )
         from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
         from presidio_analyzer.nlp_engine import NlpEngineProvider
@@ -104,7 +110,7 @@ class HindiNames:
         except OSError:
             ready = False
         if not ready:
-            raise RuntimeError("The Hindi name model is not installed. Run: python -m mukhauta.models")
+            raise RuntimeError("The Hindi name model is not installed. Run: mukhauta setup")
         import onnxruntime
         from gliner import GLiNER
 

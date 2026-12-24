@@ -15,6 +15,7 @@ from .types import Finding, MaskResult, days_ago
 _LABEL = re.compile(r"(?:<|&lt;)\s*([A-Z]+_\d+)\s*(?:>|&gt;)", re.I)
 
 _SURE = 0.75
+_LETTER = r"[\w\u0900-\u0963]"  # Hindi vowel signs are not \w
 
 
 class MaskError(Exception):
@@ -22,28 +23,64 @@ class MaskError(Exception):
 
 
 class Guard:
-    def __init__(self, name_finder=None, store=None, tools=None, policy="dpdp"):
+    def __init__(self, name_finder=None, store=None, tools=None, policy="dpdp", *, names="full", app=""):
+        """names="basic" needs no language model, but finds only introduced names ("my name is ...")."""
+        if names not in ("full", "basic"):
+            raise ValueError('names must be "full" or "basic"')
         self.policy = load_policy(policy)
+        self.app = app  # shown in the history
+        self.seen = {}  # fingerprint of a text already checked -> the masked text
         if "NAME" not in self.policy.find:
             self._find_names = None
         else:
-            self._find_names = name_finder or AllNames()
+            self._find_names = name_finder or (AllNames() if names == "full" else lambda text: [])
         self._store = store or MemoryStore()
         self._rules = self.policy.tools if tools is None else ToolRules(tools, self.policy.find)
 
-    def mask(self, text, *, user, chat):
-        _check(text, user, chat)
-        return MaskResult(*_or_stop(lambda: self._hide(text, user, chat)))
+    @classmethod
+    def local(cls, app, **options):
+        """A guard that uses this computer's shared vault, which the dashboard reads."""
+        from .local import open_vault
 
-    def _hide(self, text, user, chat, key=""):
+        return cls(store=open_vault(), app=app, **options)
+
+    def protect(self, client, *, user, chat="main"):
+        """Wrap an OpenAI-style or Claude client, so everything it sends is masked."""
+        from .protect import protect
+
+        _check_ids(user, chat)
+        return protect(self, client, user, chat)
+
+    def mask(self, text, *, user, chat, from_ai=False):
+        """from_ai: this is an earlier reply from the AI, so our own labels in it are kept."""
+        _check(text, user, chat)
+        return MaskResult(*_or_stop(lambda: self._hide(text, user, chat, from_ai=from_ai)))
+
+    def knows_labels(self, masked, *, user, chat):
+        """Are the labels in this masked text still in the store? Not after a delete."""
+        labels = {m[1].upper() for m in _LABEL.finditer(masked)}
+        return not labels or labels == set(self._store.values_of(user, chat, sorted(labels)))
+
+    def _hide(self, text, user, chat, key="", from_ai=False):
         """Swap everything private in the text for labels."""
         prefix = hint(key)
-        findings = _without_prefix(self._find(prefix + text), len(prefix))
+        ours = [m for m in _LABEL.finditer(text)] if from_ai else []
+        real = self._store.values_of(user, chat, [m[1].upper() for m in ours]) if ours else {}
+        ours = [m.span() for m in ours if m[1].upper() in real]
+        findings = _without_prefix(self._find(prefix + text, [(a + len(prefix), b + len(prefix)) for a, b in ours]), len(prefix))
         if text and self._find_names and is_person_name(key):
-            findings = merge([*findings, Finding("NAME", 0, len(text), 0.9, "field name")])
+            findings.append(Finding("NAME", 0, len(text), 0.9, "field name"))
+        findings = _outside(merge([*findings, *self._hidden_before(text, user, chat)]), ours, text)
         labels = self._labels(text, findings, user, chat)
-        self._store.record(user, "masked", [(label, f.type, f.why) for f, label in zip(findings, labels)])
+        self._store.record(user, "masked", [(label, f.type, f.why) for f, label in zip(findings, labels)], app=self.app)
         return _swap(text, [(f.start, f.end, f"<{label}>") for f, label in zip(findings, labels)]), tuple(findings)
+
+    def _hidden_before(self, text, user, chat):
+        """A value hidden once in a chat stays hidden, even where the finders would miss it."""
+        for kind, value in self._store.known(user, chat):
+            if kind != "TEXT" and len(value) > 2 and value in text:
+                for m in re.finditer(rf"(?<!{_LETTER}){re.escape(value)}(?!{_LETTER})", text):
+                    yield Finding(kind, *m.span(), 0.9, "hidden earlier in this chat")
 
     def _labels(self, text, findings, user, chat):
         values = [text[f.start:f.end] for f in findings]
@@ -56,7 +93,7 @@ class Guard:
         if not labels:
             return text
         values = self._store.values_of(user, chat, labels)
-        self._store.record(user, "unmasked", [(x, x.rpartition("_")[0], "shown to the user") for x in values])
+        self._store.record(user, "unmasked", [(x, x.rpartition("_")[0], "shown to the user") for x in values], app=self.app)
         return _LABEL.sub(lambda m: values.get(m[1].upper(), m[0]), text)
 
     def tool_call(self, tool, args, *, user, chat):
@@ -80,18 +117,22 @@ class Guard:
 
     def tool_result(self, tool, result, *, user, chat):
         """Call after a tool runs, before the AI reads the result."""
+        return self.mask_data(result, user=user, chat=chat)
+
+    def mask_data(self, data, *, user, chat, from_ai=False):
+        """Mask every text in a dictionary, a list or JSON text."""
         _check_ids(user, chat)
 
         def change(value, key):
             text = value if isinstance(value, str) else long_number(value)
             if text is None:
                 return value
-            masked, findings = self._hide(text, user, chat, key)
+            masked, findings = self._hide(text, user, chat, key, from_ai)
             return masked if findings else value
 
         def hide_all():
-            data = from_json(result) if isinstance(result, str) else None
-            return walk(result, change) if data is None else to_json(walk(data, change))
+            parsed = from_json(data) if isinstance(data, str) else None
+            return walk(data, change) if parsed is None else to_json(walk(parsed, change))
 
         return _or_stop(hide_all)
 
@@ -134,7 +175,7 @@ class Guard:
                 log.append(("given to tool" if given else "kept from tool", label, kind,
                             f"{name} is {'' if given else 'not '}allowed {kind}"))
             for action, *entry in log:
-                self._store.record(user, action, [tuple(entry)])
+                self._store.record(user, action, [tuple(entry)], app=self.app, tool=name)
             changed = _swap(text, swaps)
             return value if changed == text else changed
 
@@ -160,10 +201,11 @@ class Guard:
         """Remove what the policy says is too old. Run it once a day."""
         return self._store.clean_up(days_ago(self.policy.keep_values_days), days_ago(self.policy.keep_log_days))
 
-    def _find(self, text):
+    def _find(self, text, ours=()):
         # A label typed by the user is masked like any other value, so it can
         # never be swapped for real data on the way back.
-        typed = [Finding("TEXT", *m.span(), 1.0, "looks like one of our labels") for m in _LABEL.finditer(text)]
+        typed = [Finding("TEXT", *m.span(), 1.0, "looks like one of our labels") for m in _LABEL.finditer(text)
+                 if m.span() not in ours]
         found = find_ids(text, self.policy.find)
         if self._find_names:
             found += [*find_introduced_names(text), *self._find_names(text)]
@@ -187,6 +229,20 @@ def _swap(text, swaps):
         parts += [text[copied:start], new]
         copied = end
     return "".join(parts) + text[copied:]
+
+
+def _outside(findings, kept, text):
+    """Cut the kept parts out of what was found."""
+    for start, end in kept:
+        pieces = []
+        for f in findings:
+            if f.end <= start or f.start >= end:
+                pieces.append(f)
+                continue
+            pieces += [replace(f, start=a, end=b) for a, b in ((f.start, start), (end, f.end))
+                       if a < b and re.search(r"\w", text[a:b])]
+        findings = pieces
+    return findings
 
 
 def _without_prefix(findings, size):

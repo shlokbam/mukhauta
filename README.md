@@ -48,7 +48,7 @@ git clone https://github.com/shlokbam/mukhauta.git
 cd mukhauta
 python3 -m venv .venv
 .venv/bin/pip install -e ".[web]"
-.venv/bin/python -m mukhauta.models      # downloads the language models once
+.venv/bin/mukhauta setup                 # downloads the language models once
 npm --prefix web/ui ci
 npm --prefix web/ui run build
 .venv/bin/python -m web
@@ -58,7 +58,32 @@ Open http://localhost:8000. Without an AI key it uses scripted replies, but the 
 
 For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. For real web search, add a free [Tavily](https://tavily.com) key too; without one, search gives sample answers. The loan checker is always **pretend**, and the "trick" sample opens a trap page we planted.
 
-## Use it in your code
+## Protect your own agent
+
+```bash
+pip install "mukhauta[names] @ git+https://github.com/shlokbam/mukhauta.git"
+mukhauta setup      # downloads the language models once, about 1 GB
+```
+
+Wrap your AI client. The rest of your agent stays the same:
+
+```python
+from openai import OpenAI
+from mukhauta import Guard
+
+guard = Guard.local(app="loan-agent", tools={"check_loan": ["PAN"]})
+client = guard.protect(OpenAI(), user="user-42", chat="chat-1")
+```
+
+- Everything `client` sends is masked, and replies come back with the real values for your user.
+- When the AI calls a tool, the arguments hold real values only if your rule allows it. Here `check_loan` gets the real PAN, and any other tool gets `<PAN_1>`.
+- It works with OpenAI-style clients (OpenAI, Groq and others) and with Claude's `Anthropic()`, normal or async.
+- What cannot be checked is **stopped, not sent**: images, `stream=True`, and other methods of the client.
+- `Guard.local` keeps an encrypted vault in `~/.mukhauta` on your computer. Its key sits beside it, so on a server set `MUKHAUTA_MASTER_KEY` from a secret store.
+
+See [a complete agent](examples/protect_agent.py). For a 13 MB install without the language models, leave out `[names]` and use `names="basic"`. It still finds IDs, phones, emails, cards and keys, but only names that are introduced, as in "my name is ...".
+
+## Use the parts yourself
 
 ```python
 from mukhauta import Guard

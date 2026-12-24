@@ -1,4 +1,4 @@
-"""Download the language models once: python -m mukhauta.models"""
+"""Download the language models once: mukhauta setup"""
 
 SPACY = "en_core_web_lg"
 # Not the smaller int8 file: on some Intel and AMD processors it calls every
@@ -16,10 +16,14 @@ def hindi_folder(download=False):
     return snapshot_download(**HINDI, local_files_only=not download)
 
 
-if __name__ == "__main__":
+def download():
     import spacy.cli
     import spacy.util
 
     if not spacy.util.is_package(SPACY):
         spacy.cli.download(SPACY)
     print(hindi_folder(download=True))
+
+
+if __name__ == "__main__":
+    download()
