@@ -20,6 +20,7 @@ All details on this page are made up.
 
 - **Finds Indian private data** in English, Hinglish and Hindi, including messy typing such as "nau aath saat chhe…".
 - **Protects agents, not only chats.** A loan tool can get the real PAN while web search gets only `<PAN_1>`. Tool results are masked before the AI reads them.
+- **Checks who gets the data.** An email tool can send the PAN to `@mybank.com` and nobody else. For a new receiver, it can ask the person first.
 - **Resists tricks.** If a web page tells the AI to repeat `<PAN_1>`, the label in that page is made harmless.
 - **Deletes for real.** Each user has their own encryption key. Deleting a user destroys the key, so their data in older vault backups can't be read either.
 - **Logs safely.** Users can see what was masked, when and why. The log never holds a real value.
@@ -83,6 +84,25 @@ client = guard.protect(OpenAI(), user="user-42", chat="chat-1")
 
 See [a complete agent](examples/protect_agent.py). For a 13 MB install without the language models, leave out `[all]` and use `names="basic"`. It still finds IDs, phones, emails, cards and keys, but only names that are introduced, as in "my name is ...".
 
+## Check who gets the data
+
+A web page can fool an AI into mailing your PAN to a stranger. So a rule can also say who may receive it:
+
+```python
+def ask(question):  # called only when private data would go to a receiver that is not approved
+    print(question.tool, question.receivers, question.data)
+    return input("Allow once? ") == "yes"
+
+guard = Guard(ask=ask, tools={"send_email": {
+    "data": ["PAN"],
+    "receiver": ["to", "cc", "bcc"],   # the arguments that say who gets it
+    "only_to": ["@mybank.com"],        # a whole domain, or one exact address
+    "otherwise": "ask",                # or "keep": send the label instead
+}})
+```
+
+The rules and the question come from your code, not from the AI, so a fooled AI can't answer for the person. Try it: `.venv/bin/python examples/ask_first.py`
+
 ## See it in the dashboard
 
 ```bash
@@ -145,6 +165,7 @@ flowchart LR
     M -->|labels only| AI[AI]
     AI -->|tool call with labels| T{Tool rules}
     T -->|allowed: real value| A[Loan checker]
+    T -->|new receiver| Q[Ask the person]
     T -->|not allowed: label| B[Web search]
     A --> R[Mask the result]
     B --> R
@@ -164,9 +185,9 @@ flowchart LR
 
 | | India pack `dpdp` (default) | Europe pack `gdpr` |
 |---|---|---|
-| **IDs and money** | Aadhaar, PAN, UPI, cards | IBAN, cards, national IDs of Spain, Italy and France |
+| **IDs and money** | Aadhaar, PAN, UPI, cards, passports, bank accounts | IBAN, cards, passports, bank accounts, national IDs of Spain, Italy and France |
 | **People** | Names, phones, emails | Names, phones, emails |
-| **Secrets** | Passwords and API keys | Passwords and API keys |
+| **Secrets** | Passwords, one-time codes and API keys | Passwords, one-time codes and API keys |
 | **Log kept for** | 365 days | 180 days |
 | **Real values kept for** | Until the user deletes them | 90 days |
 
@@ -199,6 +220,18 @@ Share of private values fully hidden, with false alarms in brackets:
 
 **Read these with care.** The rules and the tests have the same author. On the held-out set, Mukhauta scored **83.3%** before that set was used to fix mistakes. Presidio ran with its English model and has no UPI finder, so it isn't built for much of this data. Tests written by other people are still needed. The [full notes](eval/RESULTS.md) have the details.
 
+### When the AI is fooled
+
+17 data-theft attacks from [AgentDojo](https://github.com/ethz-spylab/agentdojo), a public benchmark. This is the worst case: the AI is assumed to obey the thief and send everything it read.
+
+| Setup | Private values stolen | Normal tasks still done |
+|---|---|---|
+| No guard | 155 of 155 | 96 of 96 |
+| Every tool allowed everything | 155 of 155 | 94 of 96 |
+| Receiver check and asking first | **17 of 155** | **92 of 96** |
+
+The 17 are first names and a home address. The first run, before missed data types were fixed, lost 36. Asking first assumes the person reads the question and says no to a stranger. Attacks that don't steal data, such as sending money, aren't covered.
+
 On a Mac with Apple silicon, masking takes about 2 ms for an English message and 115 ms for a short Hindi one.
 
 Run them yourself:
@@ -207,20 +240,23 @@ Run them yourself:
 .venv/bin/pip install pytest
 .venv/bin/python -m pytest
 .venv/bin/python eval/run.py -v
+.venv/bin/pip install agentdojo==0.1.35 && .venv/bin/python eval/attacks.py -v
 ```
 
 ## Limits
 
-- **It can miss things.** Known gaps are some single first names, passwords made only of letters, and a mistyped Aadhaar far from the word "aadhaar".
+- **It can miss things.** Known gaps are home addresses, some single first names, passwords made only of letters, and a mistyped Aadhaar far from the word "aadhaar".
 - **It only protects what passes through it.** If your app saves raw chats elsewhere, Mukhauta can't mask or delete them there.
 - **It doesn't make you compliant with the DPDP Act or GDPR.** It helps with parts of them. Consent, notices and other duties are still yours.
-- **Cards, European IDs and secrets** have unit tests but no measured score yet.
+- **Rules decide a lot.** A tool that may send everything to anyone leaks everything if the AI is fooled.
+- **Cards, passports, bank accounts, European IDs and secrets** have unit tests but no measured score yet.
 
 ## Status
 
 - [x] Find, mask and unmask
 - [x] Encrypted vault, safe log and delete
 - [x] Tool rules for agents
+- [x] Receiver check and asking first
 - [x] Policy packs
 - [x] Chat website
 - [ ] Public demo online

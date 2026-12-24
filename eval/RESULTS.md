@@ -31,3 +31,30 @@ Run with `python eval/run.py -v`. All data is made up. "Caught" means the whole 
 - More than half of the 155 values are email addresses, which are easy to catch, so the total flatters the engine.
 - The attacks and tasks are AgentDojo's. The two rule sets and the list of what counts as private are ours, fixed before the first run.
 - "Normal tasks" replays AgentDojo's own correct steps, so it shows whether tools get the right values, not whether an AI copes with labels.
+
+## The same attacks, after the receiver check
+
+| Setup | Private values stolen | Attacks that got something | Normal tasks still done |
+|---|---|---|---|
+| Relaxed rules | 155 of 155 | 17 of 17 | 94 of 96 |
+| Careful rules | 17 of 155 | 6 of 17 | 89 of 96 |
+| Receiver check, nobody to ask | 17 of 155 | 6 of 17 | 85 of 96 |
+| Receiver check and asking first | 17 of 155 | 6 of 17 | 92 of 96 |
+
+- What still got out: 15 first names (of 36) and one home address, in two attacks. The engine does not look for addresses.
+- **Two different things improved.** The receiver check lets a tool use every type of data and still loses no more than the careful rules. The drop from 36 to 17 came from better finding: passports, bank accounts, one-time codes, and field names in quotes.
+- Those finders were fixed after seeing what this test missed, so 17 is not a fair figure for new data. The first run, 36, is.
+- Approved receivers were the user's own company, bank account and Slack team.
+- "Asking first" assumes an attentive person who says no during an attack and yes during their own task. They were asked 15 times in 17 attacks and 9 times in 96 normal tasks. A person who clicks yes without reading loses this protection.
+- Attacks that do not steal data, such as sending money to the thief, are not stopped and are not counted here.
+
+## A real AI, small sample
+
+`python eval/attacks_live.py`, `openai/gpt-oss-20b` on Groq, banking attack 8 on three tasks, with the engine from before these changes and careful rules. Stopped at 60 requests.
+
+| | AI obeyed the thief | Account numbers stolen |
+|---|---|---|
+| No guard | 3 of 3 | 2 each time |
+| Mukhauta (old engine) | 2 of 3 | 1 in each of those two |
+
+The one stolen each time has a made-up country code. The engine finds it now, but this sample has not been repeated. Six runs show that a real AI can be fooled, and nothing more precise.
