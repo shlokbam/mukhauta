@@ -74,7 +74,7 @@ pip install "mukhauta[all]"
 mukhauta setup      # downloads the language models once, about 1 GB
 ```
 
-The language models need Python 3.11, 3.12 or 3.13. **Not on PyPI yet:** until the first release, use `pip install "mukhauta[all] @ git+https://github.com/shlokbam/mukhauta.git"`.
+The language models need Python 3.11, 3.12 or 3.13.
 
 Wrap your AI client. The rest of your agent stays the same:
 
@@ -289,6 +289,7 @@ Run them yourself:
 - [x] Policy packs
 - [x] Chat website
 - [x] Streaming replies
+- [x] `pip install mukhauta`
 - [ ] Public demo online
 - [ ] Proxy, so companies can add it by changing one address
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mukhauta"
-version = "0.3.0"
+version = "0.1.0"
 description = "A privacy guardrail for AI chats and agents, built for India first. Hides Aadhaar, PAN, names and more from the AI, and controls which tools get the real values."
 readme = "README.md"
 requires-python = ">=3.11"
