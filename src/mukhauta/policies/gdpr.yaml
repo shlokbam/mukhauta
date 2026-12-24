@@ -3,7 +3,8 @@
 # National IDs: Spain (DNI, NIE), Italy (codice fiscale) and France (NIR) only.
 name: gdpr
 
-find: [IBAN, NATIONAL_ID, PHONE, EMAIL, CARD, NAME, SECRET]   # SECRET: passwords and API keys
+# ACCOUNT: bank account numbers. SECRET: passwords, one-time codes and API keys
+find: [IBAN, NATIONAL_ID, PHONE, EMAIL, CARD, NAME, PASSPORT, ACCOUNT, SECRET]
 
 tools: {}
 

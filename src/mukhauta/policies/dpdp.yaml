@@ -2,11 +2,17 @@
 # It helps with some duties. It does not make a company compliant by itself.
 name: dpdp
 
-find: [AADHAAR, PAN, PHONE, UPI, EMAIL, CARD, NAME, SECRET]   # SECRET: passwords and API keys
+# ACCOUNT: bank account numbers. SECRET: passwords, one-time codes and API keys
+find: [AADHAAR, PAN, PHONE, UPI, EMAIL, CARD, NAME, PASSPORT, ACCOUNT, SECRET]
 
 # Tools that are not listed here see labels only. Example:
 #   check_loan: [PAN]        real PAN in any argument
 #   send_sms: {to: [PHONE]}  real number in "to" only
+#   send_email:              real PAN, but only when it goes to the bank
+#     data: [PAN]
+#     receiver: [to, cc]         every argument that says who gets it
+#     only_to: ["@mybank.com"]   a whole domain, or one exact address
+#     otherwise: ask             ask the person, or "keep" (the default)
 tools: {}
 
 when_unsure: mask

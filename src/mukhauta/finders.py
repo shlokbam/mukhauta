@@ -120,7 +120,26 @@ _KEYS = (
     r"|eyJ[\w\-]{8,2000}\.eyJ[\w\-]{8,4000}\.[\w\-]{8,1000}"
 )
 
+# Values with no shape of their own, right after the words that name them: "passport_number: M1234567".
+_IS = r"(?:[\s_]*(?:\b|_)(?:no|num|number|is|hai)(?![^\W_])|[\s_]*[.:#=\-])*[\s_]*[\"']?"
+
+
+def _named(words, value):
+    return rf"(?i)(?<![^\W_])(?:{words})(?![^\W_]){_IS}(?P<value>{value})(?!\w)"
+
+
+_CODE = r"otp|one[ _-]?time[ _](?:password|code|pin)|(?:security|verification|login)[ _]code|cvv|(?:upi|atm)[ _]pin"
+
 _FINDERS = [
+    ("PASSPORT", lambda match: 0.8, [_named("passport", r"[A-Z]{1,3}\d{6,8}")]),
+    ("ACCOUNT", lambda match: 0.8, [_named(r"account|acct|a/c|खाता", r"\d{9,18}")]),
+    ("NATIONAL_ID", lambda match: 0.7, [_named(r"(?<!order )(?<!order_)id[ _](?:no|number)", r"(?=[A-Z]*\d)[A-Z\d]{6,15}")]),
+    ("PHONE", lambda match: 0.8, [_named("(?:tele)?phone|mobile", r"\(?\d{3}\)?[ .\-]\d{3}[ .\-]\d{4}")]),
+    ("SECRET", lambda match: 0.9, [
+        _named(_CODE, r"\d{3,8}"),
+        rf"(?i)(?<!\w)(?P<value>\d{{4,8}}) (?:is|hai) (?:(?:your|the|my|mera|aapka) )?(?:{_CODE})(?!\w)",
+        _named(r"secret[ _](?:key|code)", r"(?=[A-Z]*\d)[A-Z\d]{4,64}"),
+    ]),
     ("SECRET", lambda match: 0.99, [
         rf"(?<![\w\-])(?:{_KEYS})(?![\w\-])",
         r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----[^-]{0,8000}(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?",
@@ -173,11 +192,13 @@ def find_ids(text, types=TYPES):
             continue
         for pattern in patterns:
             for match in pattern.finditer(cleaned.text):
-                nearby = _nearby(kind, cleaned.text, *match.span())
+                named = "value" in pattern.groupindex
+                span = match.span("value" if named else 0)
+                nearby = 0 if named else _nearby(kind, cleaned.text, *span)
                 total = score(match) + nearby
                 if total >= THRESHOLD:
-                    why = _why(kind, match.group(), nearby > 0)
-                    found.append(Finding(kind, *cleaned.span(*match.span()), round(min(total, 1.0), 2), why))
+                    why = "the words before it" if named else _why(kind, match.group(), nearby > 0)
+                    found.append(Finding(kind, *cleaned.span(*span), round(min(total, 1.0), 2), why))
     return merge(found)
 
 

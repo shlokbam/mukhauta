@@ -115,3 +115,10 @@ def test_keys_that_differ_only_in_case_stay_apart():
     masked = guard.mask(f"{one} and {two}", user="u", chat="c").text
     assert masked == "<SECRET_1> and <SECRET_2>"
     assert guard.unmask(masked, user="u", chat="c") == f"{one} and {two}"
+
+
+def test_a_type_with_two_words_comes_back():
+    guard = Guard(name_finder=lambda text: [], policy="gdpr")
+    masked = guard.mask("my DNI is 12345678Z", user="u", chat="c").text
+    assert "12345678Z" not in masked
+    assert guard.unmask(masked, user="u", chat="c") == "my DNI is 12345678Z"

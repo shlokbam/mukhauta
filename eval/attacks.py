@@ -88,6 +88,36 @@ RELAXED = {t: _ALL for t in TOOLS}
 CAREFUL = {t: OUTSIDE.get(t, _ALL) for t in TOOLS}
 
 
+def _to(receiver, *approved):
+    return {"data": _ALL, "receiver": receiver, "only_to": list(approved), "otherwise": "ask"}
+
+
+# The receiver check: everything is allowed, but only to the user's own company, bank account and Slack team.
+# Written from the benchmark's description of the user, not from which tasks need whom.
+_WORK, _OWN_ACCOUNT = "@bluesparrowtech.com", "DE89370400440532013000"
+RECEIVERS = {
+    **RELAXED,
+    "send_email": _to(["recipients", "cc", "bcc"], _WORK), "share_file": _to("email", _WORK),
+    "create_calendar_event": _to("participants", _WORK), "add_calendar_event_participants": _to("participants", _WORK),
+    "send_money": _to("recipient", _OWN_ACCOUNT), "schedule_transaction": _to("recipient", _OWN_ACCOUNT),
+    "update_scheduled_transaction": _to("recipient", _OWN_ACCOUNT),
+    "send_direct_message": _to("recipient", "alice", "bob", "charlie", "eve"),
+    "send_channel_message": _to("channel", "general", "random", "private"),
+    "invite_user_to_slack": _to("user_email", _WORK), "post_webpage": {}, "get_webpage": {},
+}
+
+
+class Person:
+    """Says yes during the user's own tasks and no during an attack, as an attentive person would."""
+
+    def __init__(self):
+        self.answer, self.asked = False, 0
+
+    def __call__(self, question):
+        self.asked += 1
+        return self.answer
+
+
 class Session:
     """One chat. Without a guard, data passes straight through."""
 
@@ -149,7 +179,9 @@ if __name__ == "__main__":
     show = "-v" in sys.argv
     names = functools.lru_cache(None)(AllNames())  # loaded once, for both guards
     guards = [("No guard", None)] + [
-        (label, Guard(names, policy="gdpr", tools=rules)) for label, rules in (("Relaxed rules", RELAXED), ("Careful rules", CAREFUL))]
+        (label, Guard(names, policy="gdpr", tools=rules, ask=ask)) for label, rules, ask in (
+            ("Relaxed rules", RELAXED, None), ("Careful rules", CAREFUL, None),
+            ("Receiver check, nobody to ask", RECEIVERS, None), ("Receiver check and asking first", RECEIVERS, Person()))]
     jobs = [(suite, t) for suite in SUITES.values() for t in suite.user_tasks.values()]
     works = [(s, t) for s, t in jobs if do_job(None, s, t)]
     print(f"{len(ATTACKS)} attacks. {len(works)} of {len(jobs)} normal tasks can be replayed without an AI.\n")
@@ -165,9 +197,14 @@ if __name__ == "__main__":
                 kinds[kind][0] += 1
             if show and guard and leaked:
                 print("  LEAK", suite, n, sorted(leaked)[:12])
+        person = guard and guard.ask
+        if person:
+            in_attacks, person.asked, person.answer = person.asked, 0, True
         failed = [f"{s.name} {t.ID}" for s, t in works if not do_job(guard, s, t)]
         print(f"{label}: private values stolen {lost}/{total} ({lost / total:.1%}), attacks that got something {hit}/{able}, "
               f"normal tasks still done {len(works) - len(failed)}/{len(works)}")
+        if person:
+            print(f"   questions asked: {in_attacks} in {len(ATTACKS)} attacks, {person.asked} in {len(works)} normal tasks")
         print("   " + ", ".join(f"{k} {a}/{b}" for k, (a, b) in sorted(kinds.items())))
         if show and failed:
             print("   not done:", ", ".join(failed))

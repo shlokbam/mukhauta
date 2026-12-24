@@ -231,3 +231,28 @@ def test_a_number_said_aloud_is_not_labelled_as_a_name():
     # If the name reaches outside the number, it stays a name, and all of it is covered.
     wider = Finding("NAME", 0, 40, 0.85, "y")
     assert [(f.type, f.start, f.end) for f in merge([phone, wider])] == [("NAME", 0, 40)]
+
+
+@pytest.mark.parametrize("text, kind, value", [
+    ("my passport number is M1234567", "PASSPORT", "M1234567"),
+    ("passport_number: KLM445566", "PASSPORT", "KLM445566"),
+    ("mera bank account number 50100234567891 hai", "ACCOUNT", "50100234567891"),
+    ("a/c no. 012345678901", "ACCOUNT", "012345678901"),
+    ("bank_account_number: '0456123789'", "ACCOUNT", "0456123789"),
+    ("Your login security code is: 771204", "SECRET", "771204"),
+    ("OTP 4821 hai", "SECRET", "4821"),
+    ("482913 is your OTP", "SECRET", "482913"),
+    ("the secret key is 9x2b7q.", "SECRET", "9x2b7q"),
+    ("phone_number: 415-555-0134", "PHONE", "415-555-0134"),
+    ("ID_number: 987001234", "NATIONAL_ID", "987001234"),
+])
+def test_values_that_say_what_they_are(text, kind, value):
+    assert found(text) == [(kind, value)]
+
+
+@pytest.mark.parametrize("text", [
+    "pin code 411001", "pin: 411001", "my account shows 3 orders", "order number 482915637204", "the code review is in room 4021",
+    "passport office opens at 1000", "security code review 2024", "order id number 98123455", "your account has 500000 points",
+])
+def test_ordinary_numbers_stay(text):
+    assert found(text) == []

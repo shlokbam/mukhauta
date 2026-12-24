@@ -8,11 +8,11 @@ from .finders import find_ids, merge
 from .names import AllNames, find_introduced_names
 from .policy import load_policy
 from .store import MemoryStore
-from .tools import ToolError, ToolRules, from_json, hint, is_person_name, long_number, to_json, walk
+from .tools import REACH, Question, ToolError, ToolRules, from_json, hint, is_person_name, long_number, texts, to_json, walk
 from .types import Finding, MaskResult, days_ago
 
 # Also accepts the small changes a model makes when it repeats a label.
-_LABEL = re.compile(r"(?:<|&lt;)\s*([A-Z]+_\d+)\s*(?:>|&gt;)", re.I)
+_LABEL = re.compile(r"(?:<|&lt;)\s*([A-Z]+(?:_[A-Z]+)*_\d+)\s*(?:>|&gt;)", re.I)
 
 _SURE = 0.75
 _LETTER = r"[\w\u0900-\u0963]"  # Hindi vowel signs are not \w
@@ -23,12 +23,16 @@ class MaskError(Exception):
 
 
 class Guard:
-    def __init__(self, name_finder=None, store=None, tools=None, policy="dpdp", *, names="full", app=""):
-        """names="basic" needs no language model, but finds only introduced names ("my name is ...")."""
+    def __init__(self, name_finder=None, store=None, tools=None, policy="dpdp", *, names="full", app="", ask=None):
+        """names="basic" needs no language model, but finds only introduced names ("my name is ...").
+
+        ask(question) is called when a rule says "otherwise: ask". Only True lets the data go, and only once.
+        """
         if names not in ("full", "basic"):
             raise ValueError('names must be "full" or "basic"')
         self.policy = load_policy(policy)
         self.app = app  # shown in the history
+        self.ask = ask
         self.seen = {}  # fingerprint of a text already checked -> the masked text
         if "NAME" not in self.policy.find:
             self._find_names = None
@@ -107,7 +111,10 @@ class Guard:
             data = from_json(args) if isinstance(args, str) else args
             as_text = data is not None and isinstance(args, str)
             data = args if data is None else data
-            if isinstance(data, dict):
+            rule = self._rules.receivers(tool)
+            if rule is not None:
+                opened = self._open_for(rule, tool, data, user, chat)
+            elif isinstance(data, dict):
                 opened = {k: walk(v, self._opener(tool, k, user, chat), str(k)) for k, v in data.items()}
             else:
                 opened = walk(data, self._opener(tool, None, user, chat))
@@ -147,8 +154,56 @@ class Guard:
             raise ToolError(self.mask(problem, user=user, chat=chat).text)
         return self.tool_result(tool, result, user=user, chat=chat)
 
-    def _opener(self, tool, argument, user, chat):
-        allowed, name = self._rules.allowed(tool, argument), self._rules.shown_name(tool)
+    def _open_for(self, rule, tool, data, user, chat):
+        """Open the arguments of a tool that sends data to someone, after checking who."""
+        if not isinstance(data, dict):
+            return walk(data, self._opener(tool, None, user, chat, frozenset(), "the receiver is not clear"))
+        asked_for = [t for k, v in data.items() if rule.names(k) for t in texts(v)]
+        to = [self._receiver(t, user, chat) for t in asked_for]
+        approved, why = rule.approves(to), "the receiver is approved"
+        others = {k: v for k, v in data.items() if not rule.names(k)}
+        if not approved:
+            why = "the receiver is not approved"
+            private = self._allowed_in(tool, others, user, chat) if rule.ask and self.ask and to else ()
+            if private:
+                approved = self.ask(Question(tool, tuple(map(str, to)), private)) is True
+                why = f"the person said {'yes' if approved else 'no'} to a receiver that is not approved"
+        # One receiver sees only their own address. Several could see each other's.
+        reachable = approved or len(to) == 1
+
+        def address(value, key):
+            return self._receiver(value, user, chat) if reachable else value
+
+        opened = {}
+        for k, v in data.items():
+            if rule.names(k):
+                opened[k] = walk(v, address, str(k))
+            else:
+                allowed = self._rules.allowed(tool, k) if approved else frozenset()
+                opened[k] = walk(v, self._opener(tool, k, user, chat, allowed, why), str(k))
+        return opened
+
+    def _receiver(self, value, user, chat):
+        """The real address behind a label. A label inside a longer text stays: "<PAN_1>@thief.com"."""
+        label = _LABEL.fullmatch(value.strip()) if isinstance(value, str) else None
+        if label is None or label[1].rpartition("_")[0].upper() not in REACH:
+            return value
+        return self._store.values_of(user, chat, [label[1].upper()]).get(label[1].upper(), value)
+
+    def _allowed_in(self, tool, args, user, chat):
+        """The private values that this tool would get if the receiver were approved."""
+        found = {}
+        for k, v in args.items():
+            allowed = self._rules.allowed(tool, k)
+            labels = [m[1].upper() for t in texts(v) if isinstance(t, str) for m in _LABEL.finditer(t)]
+            for label, value in self._store.values_of(user, chat, labels).items():
+                if label.rpartition("_")[0] in allowed:
+                    found[label] = (label.rpartition("_")[0], value)
+        return tuple(found.values())
+
+    def _opener(self, tool, argument, user, chat, allowed=None, receiver=""):
+        rule, name = self._rules.allowed(tool, argument), self._rules.shown_name(tool)
+        allowed = rule if allowed is None else allowed
 
         def change(value, key):
             text = value if isinstance(value, str) else long_number(value)
@@ -172,8 +227,10 @@ class Guard:
                 kind = label.rpartition("_")[0]
                 given = kind in allowed
                 swaps.append((start, end, real_value if given else f"<{label}>"))
-                log.append(("given to tool" if given else "kept from tool", label, kind,
-                            f"{name} is {'' if given else 'not '}allowed {kind}"))
+                why = f"{name} is {'' if kind in rule else 'not '}allowed {kind}"
+                if receiver and kind in rule:
+                    why = receiver if receiver.startswith("the person") else f"{why}, {'and' if given else 'but'} {receiver}"
+                log.append(("given to tool" if given else "kept from tool", label, kind, why))
             for action, *entry in log:
                 self._store.record(user, action, [tuple(entry)], app=self.app, tool=name)
             changed = _swap(text, swaps)

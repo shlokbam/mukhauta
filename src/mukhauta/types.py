@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-TYPES = frozenset({"AADHAAR", "PAN", "PHONE", "UPI", "EMAIL", "NAME", "CARD", "IBAN", "NATIONAL_ID", "SECRET"})
+TYPES = frozenset({"AADHAAR", "PAN", "PHONE", "UPI", "EMAIL", "NAME", "CARD", "IBAN", "NATIONAL_ID", "PASSPORT", "ACCOUNT",
+                   "SECRET"})
 
 
 class PolicyError(ValueError):

@@ -16,7 +16,7 @@ _INTRO = re.compile(
     re.I,
 )
 
-_LABEL = re.compile(r"<[A-Z]+_\d+>")
+_LABEL = re.compile(r"<[A-Z]+(?:_[A-Z]+)*_\d+>")
 # The English model often takes these for names. They are cut from the edges
 # of what it finds, so "meri behen Fatima" becomes "Fatima".
 _NOT_NAMES = set(
