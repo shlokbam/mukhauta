@@ -161,3 +161,12 @@ def test_a_receiver_argument_the_rule_forgot(extra):
     guard = make({**MAIL, "receiver": "to"})
     assert "ABCPE1234F" not in str(send(guard, "loans@mybank.com", **{extra: "thief@gmail.com"}))
     assert "ABCPE1234F" in str(send(guard, "loans@mybank.com", **{extra: []}))
+
+
+def test_a_group_invite_asks_before_showing_addresses_to_each_other():
+    to = ["<EMAIL_1>", "new@gmail.com"]
+    person = Person(True)
+    assert send(make(ASK, person), to, "Hi")["to"] == ["rahul@example.com", "new@gmail.com"]
+    assert person.questions[0].data == (("EMAIL", "rahul@example.com"),)
+    assert send(make(ASK, Person(False)), to, "Hi")["to"] == to
+    assert send(make(), to, "Hi")["to"] == to

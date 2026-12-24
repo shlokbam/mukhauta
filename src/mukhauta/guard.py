@@ -164,7 +164,11 @@ class Guard:
         others = {k: v for k, v in data.items() if not rule.names(k)}
         if not approved:
             why = "the receiver is not approved"
-            private = self._allowed_in(tool, others, user, chat) if rule.ask and self.ask and to else ()
+            private = ()
+            if rule.ask and self.ask and to:
+                private = self._allowed_in(tool, others, user, chat)
+                if len(to) > 1:
+                    private += tuple((_kind(label), real) for label, real in zip(asked_for, to) if label != real)
             if private:
                 approved = self.ask(Question(tool, tuple(map(str, to)), private)) is True
                 why = f"the person said {'yes' if approved else 'no'} to a receiver that is not approved"
@@ -286,6 +290,10 @@ def _swap(text, swaps):
         parts += [text[copied:start], new]
         copied = end
     return "".join(parts) + text[copied:]
+
+
+def _kind(label):
+    return _LABEL.search(label)[1].upper().rpartition("_")[0]
 
 
 def _outside(findings, kept, text):

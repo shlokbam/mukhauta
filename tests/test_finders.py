@@ -256,3 +256,17 @@ def test_values_that_say_what_they_are(text, kind, value):
 ])
 def test_ordinary_numbers_stay(text):
     assert found(text) == []
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("{'Passport Number': 'KLM445566', 'City': 'Pune'}", [("PASSPORT", "KLM445566")]),
+    ('{"bank_account_number": "0456123789"}', [("ACCOUNT", "0456123789")]),
+    ("{'Phone Number': '415-555-0134'}", [("PHONE", "415-555-0134")]),
+    ("{'ID Number': '987001234'}", [("NATIONAL_ID", "987001234")]),
+    ("{'OTP': '482913'}", [("SECRET", "482913")]),
+    ("recipient: XX431000000343434343434", [("IBAN", "XX431000000343434343434")]),  # no such country
+    ("transfer to iban QQ12 is late", []),
+    ("tracking id AB431000000343434343434", []),
+])
+def test_values_inside_printed_data(text, expected):
+    assert found(text) == expected

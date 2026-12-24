@@ -16,7 +16,7 @@ _HINTS = {
     "PHONE": r"\b(?:tele)?phone\b|\bfone\b|\bmob(?:ile)?\b|\bcall\b|\bwhats?app\b|\bcontact\b|फ़ोन|फोन|मोबाइल|व्हाट्सएप",
     "UPI": r"\bupi\b|\bvpa\b|\bg(?:oogle )?pay\b|\bphonepe\b|\bpaytm\b|\bbhim\b|यूपीआई",
     "CARD": r"\b(?:credit|debit|atm|bank) card\b|\bcard (?:no|number)\b|\bvisa\b|\bmastercard\b|\brupay\b|क्रेडिट|डेबिट",
-    "IBAN": r"\biban\b",
+    "IBAN": r"\biban\b|\b(?:recipient|sender|payee|beneficiary)\b",
     "NATIONAL_ID": r"\b(?:dni|nie|nif|nir|insee)\b|codice fiscale|s[ée]curit[ée] sociale|\bnational id\b",
     "SECRET": r"\bpass(?:word|code|phrase|wd)\b|\bpwd\b|\bapi[ _-]?key\b|\bsecret\b|\btoken\b|पासवर्ड",
 }
@@ -121,7 +121,7 @@ _KEYS = (
 )
 
 # Values with no shape of their own, right after the words that name them: "passport_number: M1234567".
-_IS = r"(?:[\s_]*(?:\b|_)(?:no|num|number|is|hai)(?![^\W_])|[\s_]*[.:#=\-])*[\s_]*[\"']?"
+_IS = r"(?:[\s_]*(?:\b|_)(?:no|num|number|is|hai)(?![^\W_])|[\s_]*[\"']?[.:#=\-])*[\s_]*[\"']?"
 
 
 def _named(words, value):
@@ -167,7 +167,10 @@ _FINDERS = [
         r"(?<![\w+])\d{4}([ -])\d{6}\1\d{5}(?!\w)",
         r"(?<![\w+])\d{13,19}(?!\w)",
     ]),
-    ("IBAN", _score_iban, [rf"(?i)(?<!\w)(?:{_IBAN})(?!\w)"]),
+    ("IBAN", _score_iban, [
+        rf"(?i)(?<!\w)(?:{_IBAN})(?!\w)",
+        r"(?<!\w)[A-Z]{2}\d{2}(?=[A-Z]*\d)[A-Z\d]{11,30}(?!\w)",  # any country, only near a word such as "recipient"
+    ]),
     ("NATIONAL_ID", _score_national_id, [
         r"(?i)(?<!\w)(?:\d{8}|[XYZ]-?\d{7})-?[A-Z](?!\w)",
         r"(?i)(?<!\w)[A-Z]{6}\d\d[A-EHLMPRST]\d\d[A-Z]\d{3}[A-Z](?!\w)",
