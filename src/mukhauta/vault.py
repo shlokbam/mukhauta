@@ -134,11 +134,13 @@ class Vault:
 
     def my_data(self, user):
         with self._mutex:
-            person = self._person(user)
-            rows = person and self._vault.execute(
-                "SELECT type, label, value, added, chat FROM items WHERE ref = ? ORDER BY rowid", (person.ref,))
-            return [{"type": kind, "label": label, "value": person.unlock(value, chat, label), "added": added}
-                    for kind, label, value, added, chat in rows or []]
+            return self._data(self._person(user))
+
+    def _data(self, person):
+        rows = person and self._vault.execute(
+            "SELECT type, label, value, added, chat FROM items WHERE ref = ? ORDER BY rowid", (person.ref,))
+        return [{"type": kind, "label": label, "value": person.unlock(value, chat, label), "added": added}
+                for kind, label, value, added, chat in rows or []]
 
     def history(self, user):
         with self._mutex:
@@ -156,14 +158,16 @@ class Vault:
 
     def delete(self, user, keep_log=False):
         """Destroy the user's key, then remove their rows. Returns a receipt."""
+        return self._delete("who", self._who(user), keep_log)
+
+    def _delete(self, column, wanted, keep_log):
         with self._mutex:
             receipt = {"deleted_at": now(), "key_destroyed": False, "values": 0, "log_entries": 0}
-            who = self._who(user)
             with _change(self._keys) as db:
-                row = db.execute("SELECT ref FROM users WHERE who = ?", (who,)).fetchone()
+                row = db.execute(f"SELECT ref FROM users WHERE {column} = ?", (wanted,)).fetchone()
                 if row is None:
                     return receipt
-                db.execute("DELETE FROM users WHERE who = ?", (who,))
+                db.execute("DELETE FROM users WHERE ref = ?", row)
             # From here on the values cannot be read, even if the next step fails.
             receipt["key_destroyed"] = True
             with _change(self._vault) as db:
@@ -172,6 +176,52 @@ class Vault:
                 if not keep_log:
                     receipt["log_entries"] = db.execute("DELETE FROM log WHERE ref = ?", row).rowcount
             return receipt
+
+    # For the dashboard. The vault does not know who people are, so each one is a random code.
+
+    def person_code(self, user):
+        with self._mutex:
+            row = self._keys.execute("SELECT ref FROM users WHERE who = ?", (self._who(user),)).fetchone()
+            return row and row[0]
+
+    def people(self, app=""):
+        with self._mutex:
+            codes = [code for [code] in self._keys.execute("SELECT ref FROM users")]
+            values = dict(self._vault.execute("SELECT ref, COUNT(*) FROM items GROUP BY ref"))
+            seen = dict(self._vault.execute(
+                "SELECT ref, MAX(time) FROM log WHERE ? IN ('', app) GROUP BY ref", (app,)))
+            people = [{"code": code, "values": values.get(code, 0), "last_seen": seen.get(code)}
+                      for code in codes if code in seen or not app]
+            return sorted(people, key=lambda p: p["last_seen"] or "", reverse=True)
+
+    def data_of(self, code):
+        """One person's real values, or None if there is no such person."""
+        with self._mutex:
+            row = self._keys.execute("SELECT locked_key FROM users WHERE ref = ?", (code,)).fetchone()
+            return row and self._data(_Person(code, _unlock(self._lock_key, row[0], code.encode())))
+
+    def delete_person(self, code, keep_log=True):
+        return self._delete("ref", code, keep_log)
+
+    def log(self, app="", before=None, limit=100):
+        """The newest lines first."""
+        with self._mutex:
+            rows = self._vault.execute(
+                f"SELECT id, ref, {', '.join(_LOG)} FROM log WHERE ? IN ('', app) AND id < ? ORDER BY id DESC LIMIT ?",
+                (app, before or 2 ** 62, limit))
+            return [dict(zip(("id", "person", *_LOG), row)) for row in rows]
+
+    def totals(self, app=""):
+        with self._mutex:
+            return {
+                "apps": [name for [name] in self._vault.execute("SELECT DISTINCT app FROM log WHERE app != '' ORDER BY app")],
+                "hidden": [{"type": kind, "times": times} for kind, times in self._vault.execute(
+                    "SELECT type, COUNT(*) FROM log WHERE action = 'masked' AND type != 'TEXT' AND ? IN ('', app)"
+                    " GROUP BY type ORDER BY COUNT(*) DESC, type", (app,))],
+                "tools": [{"tool": tool, "real": real, "labels": labels} for tool, real, labels in self._vault.execute(
+                    "SELECT tool, SUM(action = 'given to tool'), SUM(action = 'kept from tool') FROM log"
+                    " WHERE tool != '' AND ? IN ('', app) GROUP BY tool ORDER BY tool", (app,))],
+            }
 
     def backup(self, folder):
         """Copy the vault only. Keys are left out on purpose."""

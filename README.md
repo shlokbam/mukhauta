@@ -61,7 +61,7 @@ For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.gr
 ## Protect your own agent
 
 ```bash
-pip install "mukhauta[names] @ git+https://github.com/shlokbam/mukhauta.git"
+pip install "mukhauta[all] @ git+https://github.com/shlokbam/mukhauta.git"
 mukhauta setup      # downloads the language models once, about 1 GB
 ```
 
@@ -81,7 +81,19 @@ client = guard.protect(OpenAI(), user="user-42", chat="chat-1")
 - What cannot be checked is **stopped, not sent**: images, `stream=True`, and other methods of the client.
 - `Guard.local` keeps an encrypted vault in `~/.mukhauta` on your computer. Its key sits beside it, so on a server set `MUKHAUTA_MASTER_KEY` from a secret store.
 
-See [a complete agent](examples/protect_agent.py). For a 13 MB install without the language models, leave out `[names]` and use `names="basic"`. It still finds IDs, phones, emails, cards and keys, but only names that are introduced, as in "my name is ...".
+See [a complete agent](examples/protect_agent.py). For a 13 MB install without the language models, leave out `[all]` and use `names="basic"`. It still finds IDs, phones, emails, cards and keys, but only names that are introduced, as in "my name is ...".
+
+## See it in the dashboard
+
+```bash
+mukhauta dashboard
+```
+
+It opens in your browser and updates while your agents run: what was hidden and why, by which app, and which tools got a real value or only a label. You can look up one person by your app's user ID, see their values, or delete them.
+
+![The dashboard: counts, tools and people on the left, live activity on the right.](assets/dashboard.png)
+
+It runs on your computer only, and opens only with the private link that the command prints.
 
 ## Use the parts yourself
 

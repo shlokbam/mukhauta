@@ -14,7 +14,7 @@ export type LogLine = { time: string; action: string; label: string; type: strin
 export type Mine = { data: Item[]; history: LogLine[] };
 export type Receipt = { deleted_at: string; values: number; log_entries: number };
 
-async function call<T>(path: string, options?: RequestInit): Promise<T> {
+export async function call<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, options);
