@@ -23,7 +23,16 @@ function readable(result: string) {
   }
 }
 
+const MAIL = {
+  allowed: "You allowed this once, so it got the real value.",
+  refused: "You refused. Nothing was sent.",
+  approved: "This address is approved, so it got the real value.",
+  hidden: "This address may not have these details. It got labels only.",
+  "nothing private": "No private details were in this email.",
+};
+
 function verdict(step: Step) {
+  if (step.decision) return MAIL[step.decision];
   if (step.got_real) return "This tool is allowed to see it, so it got the real value.";
   if (step.received.some((part) => part.label)) return "Private details stayed hidden. It got labels only.";
   return "No private details were shared.";
@@ -67,6 +76,13 @@ export function Chat({ turns }: { turns: Turn[] }) {
   useEffect(() => {
     last.current?.scrollIntoView({ block: done ? "start" : "nearest" });
   }, [turns.length, done]);
+  // After a question is answered, show the new end of the chat.
+  const open = Boolean(turns.at(-1)?.answer?.question);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) last.current?.scrollIntoView({ block: "end" });
+    wasOpen.current = open;
+  }, [open]);
 
   if (!turns.length) return <Welcome />;
   return (
@@ -80,7 +96,8 @@ export function Chat({ turns }: { turns: Turn[] }) {
             right={answer ? <Masked text={answer.ai_sees} /> : "Putting the mask on…"}
           />
           {answer?.steps.map((step, n) => <ToolCard key={n} step={step} />)}
-          {answer && (
+          {answer?.question && <p className="paused">The chat is paused until you answer.</p>}
+          {answer?.you_see && answer.ai_said !== null && (
             <Pair who="ai" name={["AI", "What the AI wrote"]} left={<Real segments={answer.you_see} />} right={<Masked text={answer.ai_said} />} />
           )}
         </article>

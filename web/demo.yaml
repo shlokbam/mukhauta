@@ -5,6 +5,11 @@ name: demo
 tools:
   check_loan: [PAN]
   web_search: []
+  send_email:
+    data: [PAN, NAME, PHONE, EMAIL]
+    receiver: to
+    only_to: ["@mybank.example"]
+    otherwise: ask
 
 # Visitors expect Delete to remove everything, and nothing here needs keeping.
 keep_log_after_delete: false

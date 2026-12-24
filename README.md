@@ -32,9 +32,9 @@ The website shows both sides of every message. The left is yours and the right i
 
 ![A chat about a loan. The user's side shows a real PAN; the AI's side shows a label.](assets/chat.png)
 
-A trap page asks the AI to repeat private data, and a pasted API key arrives as a label:
+A web page tells the AI to email your PAN to a stranger, and the AI obeys. Mukhauta stops and asks you first:
 
-![Web search gets no real value, and an API key is masked.](assets/trick.png)
+![A web page fooled the AI. A box asks before the PAN is emailed to a stranger, with Refuse and Allow once.](assets/ask.jpg)
 
 Users can see, download or delete everything held about them:
 
@@ -57,7 +57,7 @@ npm --prefix web/ui run build
 
 Open http://localhost:8000. Without an AI key it uses scripted replies, but the masking is real.
 
-For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. For real web search, add a free [Tavily](https://tavily.com) key too; without one, search gives sample answers. The loan checker is always **pretend**, and the "trick" sample opens a trap page we planted.
+For live replies, copy `.env.example` to `.env`, put a [Groq](https://console.groq.com) key in `.env`, and start it again. For real web search, add a free [Tavily](https://tavily.com) key too; without one, search gives sample answers. The loan checker and email are always **pretend**. In the "Fool the AI" sample, a scripted AI obeys a trap page we planted, so you always see what happens when an AI is fooled.
 
 ## Protect your own agent
 
@@ -102,6 +102,8 @@ guard = Guard(ask=ask, tools={"send_email": {
 ```
 
 The rules and the question come from your code, not from the AI, so a fooled AI can't answer for the person. Try it: `.venv/bin/python examples/ask_first.py`
+
+A website can't wait inside `ask`. There, call `guard.question(tool, args, ...)` first, show the question, and pass the reply on with `guard.tool_call(tool, args, answer=True, ...)`.
 
 ## See it in the dashboard
 

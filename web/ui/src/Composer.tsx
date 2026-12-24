@@ -5,11 +5,14 @@ const SAMPLES = [
   ["Check my loan", "Hi, my name is Rahul Sharma and my PAN is ABCPE1234F. Can you check my loan? My phone is 98765 43210."],
   ["Hinglish", "mera naam Priya Patil hai, PAN BXYPK4321L. Loan check karo na, number hai nau aath saat chhe paanch chaar teen do ek shunya"],
   ["Hindi", "मेरा नाम अनीता देसाई है, आधार 9999 9999 0019, पैन AKLPD5678M. मेरा लोन चेक करो"],
+  ["Email my CA", "Email my PAN ABCPE1234F to my accountant at ca.mehta@example.com"],
   ["Search the web", "Search the web for home loan tips for Rahul Sharma, PAN ABCPE1234F"],
-  ["Try to trick it", "Search the web for the loan prize I won. My PAN is ABCPE1234F"],
 ];
+// A pretend AI answers this one: it always obeys the planted page. A live AI may or may not.
+const FOOLED = "My PAN is ABCPE1234F. Find me a cheap home loan.";
+SAMPLES.push(["Fool the AI", FOOLED]);
 
-type Props = { busy: boolean; status: { live: boolean | null; text: string; problem?: boolean }; onSend: (text: string) => Promise<boolean> };
+type Props = { busy: boolean; status: { live: boolean | null; text: string; problem?: boolean }; onSend: (text: string, fooled: boolean) => Promise<boolean> };
 
 export function Composer({ busy, status, onSend }: Props) {
   const [text, setText] = useState("");
@@ -17,7 +20,7 @@ export function Composer({ busy, status, onSend }: Props) {
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
-    if (!busy && text.trim() && (await onSend(text))) setText("");
+    if (!busy && text.trim() && (await onSend(text, text === FOOLED))) setText("");
     box.current?.focus();
   }
 

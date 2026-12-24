@@ -11,11 +11,11 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from mukhauta import MaskError
 
-from .brain import Busy, scripted
+from .brain import Busy, fooled, scripted
 from .tools import make_tools
 
 HERE = Path(__file__).parent
@@ -32,6 +32,7 @@ _CSP = ("default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 
 
 class Message(BaseModel):
     text: str = Field(max_length=1000)
+    fooled: StrictBool = False  # play an AI that obeys a planted web page
 
     @field_validator("text")
     @classmethod
@@ -39,6 +40,20 @@ class Message(BaseModel):
         if not text.strip():
             raise ValueError("empty")
         return text
+
+
+class Answer(BaseModel):
+    id: str = Field(max_length=64)
+    allow: StrictBool
+
+
+class Turn:
+    """One message on its way to a reply. It can stop at a question and go on after the answer."""
+
+    def __init__(self, messages, brain, tools, live, why):
+        self.messages, self.brain, self.tools, self.live, self.why = messages, brain, tools, live, why
+        self.steps, self.calls, self.rounds = [], [], 0
+        self.id = self.question = None
 
 
 class Session:
@@ -49,6 +64,7 @@ class Session:
     def new_chat(self):
         self.chat = secrets.token_hex(8)
         self.messages = []  # masked text only
+        self.open = None  # the turn that waits for an answer
 
 
 def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, clock=time.time, secure_cookie=False):
@@ -56,7 +72,7 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
     sessions, seen, sent = {}, {}, defaultdict(deque)
     live = {"day": None, "used": 0}
     state = Lock()
-    tools = make_tools(search)
+    tools, planted = make_tools(search), make_tools(planted=True)
 
     def ask_groq(messages):
         with state:
@@ -109,7 +125,8 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
     @app.exception_handler(RequestValidationError)
     async def bad_input(request, error):
         # The default answer repeats what was typed.
-        return JSONResponse({"error": "Type a message of 1 to 1000 characters."}, 422)
+        problem = "Answer yes or no." if request.url.path == "/api/answer" else "Type a message of 1 to 1000 characters."
+        return JSONResponse({"error": problem}, 422)
 
     @app.exception_handler(MaskError)
     async def not_masked(request, error):
@@ -133,23 +150,42 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
             while before and before[0]["role"] != "user":  # never start in the middle of a tool call
                 before.pop(0)
             asked = [*before, {"role": "user", "content": masked.text}]
-            is_live, why = may_use_groq(), None
-            try:
-                if not is_live:
-                    raise Busy("scripted")
-                messages, steps = _answer(guard, me, ask_groq, asked, tools)
-            except Busy as problem:
-                if is_live:
-                    print(f"Groq did not answer ({problem}), so the reply is scripted")
-                    why = "The live AI did not answer."
-                else:
-                    why = "No AI key is set." if groq is None else "Today's live AI limit is used up."
-                is_live = False
-                messages, steps = _answer(guard, me, scripted, asked, tools)
-            session.messages = messages
-            said = messages[-1]["content"]
-            return {"live": is_live, "why_scripted": why, "you_typed": _typed(message.text, masked), "ai_sees": masked.text,
-                    "steps": steps, "ai_said": said, "you_see": _opened(guard, me, said)}
+            session.open = None  # a question left open is never answered later
+            if message.fooled:
+                turn = Turn(asked, fooled, planted, False, "In this sample, a pretend AI obeys any web page.")
+            elif may_use_groq():
+                turn = Turn(asked, ask_groq, tools, True, None)
+            else:
+                turn = Turn(asked, scripted, tools, False, "No AI key is set." if groq is None else "Today's live AI limit is used up.")
+            return {"you_typed": _typed(message.text, masked), "ai_sees": masked.text, **go_on(session, me, turn)}
+
+    @app.post("/api/answer")
+    def answer(reply: Answer, request: Request, response: Response):
+        user, session = person(request, response)
+        with session.lock:
+            turn = session.open
+            if turn is None or not secrets.compare_digest(turn.id.encode(), reply.id.encode()):
+                return JSONResponse({"error": "That question is closed, and nothing was sent. Send your message again."}, 409)
+            session.open = None
+            return go_on(session, {"user": user, "chat": session.chat}, turn, reply.allow)
+
+    def go_on(session, me, turn, allow=None):
+        try:
+            _run_turn(guard, me, turn, allow)
+        except Busy as problem:
+            print(f"Groq did not answer ({problem}), so the reply is scripted")
+            # Goes on from the same place, so no tool runs twice.
+            turn.brain, turn.live, turn.why = scripted, False, "The live AI did not answer."
+            _run_turn(guard, me, turn)
+        said = None
+        if turn.question:
+            session.open, turn.id = turn, secrets.token_urlsafe(16)
+        else:
+            session.messages, said = turn.messages, turn.messages[-1]["content"]
+        q = turn.question
+        return {"live": turn.live, "why_scripted": turn.why, "steps": turn.steps, "ai_said": said,
+                "you_see": None if q else _opened(guard, me, said),
+                "question": q and {"id": turn.id, "to": q.receivers, "data": [{"type": t, "value": v} for t, v in q.data]}}
 
     @app.post("/api/new")
     def new_chat(request: Request, response: Response):
@@ -193,37 +229,65 @@ def create_app(guard, groq=None, *, search=None, live_per_day=80, per_hour=60, c
     return app
 
 
-def _answer(guard, me, brain, messages, tools):
-    """Let the AI reply, running its tool calls through the guard."""
-    messages, steps = list(messages), []
-    for _ in range(_ROUNDS):
-        reply = brain(messages)
-        messages.append(reply)
-        if not reply.get("tool_calls"):
-            return messages, steps
-        for call in reply["tool_calls"]:
-            step, result = _run(guard, me, tools, call["function"]["name"], call["function"]["arguments"])
-            messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+def _run_turn(guard, me, turn, allow=None):
+    """Go on until the AI has replied, or until a tool call needs the person's answer."""
+    turn.question = None
+    while True:
+        while turn.calls:
+            call = turn.calls[0]
+            tool, args = call["function"]["name"], _arguments(turn.tools, call["function"])
+            if args is None:
+                step, result = None, '{"error": "wrong tool or arguments"}'
+            else:
+                if allow is None:
+                    turn.question = guard.question(tool, args, **me)
+                    if turn.question:
+                        return
+                step, result = _run(guard, me, turn.tools, tool, args, allow)
+            allow = None  # one answer, one call
+            turn.calls.pop(0)
+            turn.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
             if step:
-                steps.append(step)
-    messages.append({"role": "assistant", "content": "I could not finish that. Please ask in another way."})
-    return messages, steps
+                turn.steps.append(step)
+        if turn.rounds == _ROUNDS:
+            turn.messages.append({"role": "assistant", "content": "I could not finish that. Please ask in another way."})
+            return
+        reply = turn.brain(turn.messages)
+        turn.rounds += 1
+        turn.messages.append(reply)
+        turn.calls = list(reply.get("tool_calls") or [])
+        if not turn.calls:
+            return
 
 
-def _run(guard, me, tools, tool, arguments):
-    function, expected, title = tools.get(tool, (None, None, None))
+def _arguments(tools, function):
     try:
-        args = json.loads(arguments)
+        args = json.loads(function["arguments"])
     except ValueError:
-        args = None
-    if function is None or not isinstance(args, dict) or set(args) != expected \
-            or not all(isinstance(value, str) for value in args.values()):
-        return None, '{"error": "wrong tool or arguments"}'
-    real = guard.tool_call(tool, args, **me)
-    result = json.dumps(guard.tool_result(tool, function(**real), **me), ensure_ascii=False)
-    [(key, asked)], [got] = args.items(), real.values()
-    return {"tool": tool, "title": title(got), "asked": asked, "got_real": bool({*_LABEL.findall(asked)} - {*_LABEL.findall(got)}),
-            "received": _chips(got), "result": result}, result
+        return None
+    _, expected, _ = tools.get(function["name"], (None, None, None))
+    good = isinstance(args, dict) and set(args) == expected and all(isinstance(value, str) for value in args.values())
+    return args if good else None
+
+
+def _run(guard, me, tools, tool, args, allow):
+    function, _, title = tools[tool]
+    real = guard.tool_call(tool, args, answer=allow, **me)
+    if allow is False:
+        answer = {"status": "refused", "note": "The person said no, so the email was not sent."}
+    else:
+        answer = function(**real)
+    result = json.dumps(guard.tool_result(tool, answer, **me), ensure_ascii=False)
+    # The receiver's own address is not a detail that was handed over.
+    details = {k: v for k, v in real.items() if k != "to"}
+    opened = any({*_LABEL.findall(args[k])} - {*_LABEL.findall(v)} for k, v in details.items())
+    hidden = any(_LABEL.search(v) for v in details.values())
+    shown = "\n".join([*(f"To: {v}" for k, v in real.items() if k == "to"), *details.values()])
+    decision = None
+    if "to" in real:
+        decision = {True: "allowed", False: "refused", None: "approved" if opened else "hidden" if hidden else "nothing private"}[allow]
+    return {"tool": tool, "title": title(**real), "decision": decision, "got_real": opened,
+            "received": _chips(shown), "result": result}, result
 
 
 def _typed(text, masked):

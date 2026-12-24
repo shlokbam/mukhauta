@@ -262,3 +262,101 @@ def test_pretend_tools_say_so():
     client, _ = site(call("check_loan", pan="<PAN_1>"), call("web_search", query="loan"), say("ok"))
     titles = [s["title"] for s in client.post("/api/chat", json={"text": TEXT}).json()["steps"]]
     assert titles == ["Loan checker (sample)", "Web search (sample)"]
+
+
+MAIL = "Email my PAN ABCPE1234F to ca.mehta@gmail.com"
+
+
+def mail_call(to="<EMAIL_1>", body="PAN: <PAN_1>"):
+    return call("send_email", to=to, body=body)
+
+
+def test_a_new_receiver_pauses_the_chat_until_the_person_answers():
+    client, fake = site(mail_call(), say("Sent <PAN_1>."))
+    body = client.post("/api/chat", json={"text": MAIL}).json()
+    q = body["question"]
+    assert (q["to"], q["data"]) == (["ca.mehta@gmail.com"], [{"type": "PAN", "value": "ABCPE1234F"}])
+    assert body["ai_said"] is None and body["steps"] == [] and len(fake.sent) == 1
+    after = client.post("/api/answer", json={"id": q["id"], "allow": True}).json()
+    assert after["question"] is None and plain(after["you_see"]) == "Sent ABCPE1234F."
+    [step] = after["steps"]
+    assert (step["decision"], step["got_real"]) == ("allowed", True)
+    assert plain(step["received"]) == "To: ca.mehta@gmail.com\nPAN: ABCPE1234F"
+    assert "ABCPE1234F" not in "".join(fake.sent) and "ca.mehta" not in "".join(fake.sent)
+
+
+def test_refusing_sends_nothing():
+    client, fake = site(mail_call(), say("Not sent."))
+    q = client.post("/api/chat", json={"text": MAIL}).json()["question"]
+    [step] = client.post("/api/answer", json={"id": q["id"], "allow": False}).json()["steps"]
+    assert (step["decision"], step["got_real"]) == ("refused", False)
+    assert "ABCPE1234F" not in plain(step["received"]) and "not sent" in step["result"]
+    assert "not sent" in fake.sent[1]
+    assert "the person said no" in json.dumps(client.get("/api/me").json()["history"])
+
+
+def test_an_approved_receiver_needs_no_question():
+    client, _ = site(mail_call(to="loans@mybank.example"), say("ok"))
+    body = client.post("/api/chat", json={"text": MAIL}).json()
+    assert body["question"] is None and body["steps"][0]["decision"] == "approved" and body["steps"][0]["got_real"] is True
+
+
+def test_an_answer_counts_once_and_only_for_its_own_question():
+    client, _ = site(mail_call(), say("ok"), mail_call(), say("ok"))
+    q = client.post("/api/chat", json={"text": MAIL}).json()["question"]
+    stranger = TestClient(client.app)
+    assert stranger.post("/api/answer", json={"id": q["id"], "allow": True}).status_code == 409
+    assert client.post("/api/answer", json={"id": "x" * 20, "allow": True}).status_code == 409
+    for unclear in ["yes", 1, None]:
+        assert client.post("/api/answer", json={"id": q["id"], "allow": unclear}).status_code == 422
+    assert client.post("/api/answer", json={"id": q["id"], "allow": True}).status_code == 200
+    assert client.post("/api/answer", json={"id": q["id"], "allow": True}).status_code == 409
+
+
+@pytest.mark.parametrize("leave", ["new message", "new chat", "delete"])
+def test_a_question_left_open_is_closed_without_sending(leave):
+    client, _ = site(mail_call(), say("hello"), say("x"))
+    q = client.post("/api/chat", json={"text": MAIL}).json()["question"]
+    if leave == "new message":
+        client.post("/api/chat", json={"text": "hi"})
+    elif leave == "new chat":
+        client.post("/api/new")
+    else:
+        client.delete("/api/me")
+    assert client.post("/api/answer", json={"id": q["id"], "allow": True}).status_code == 409
+
+
+def test_two_mails_in_one_reply_ask_twice():
+    two = mail_call()
+    two["choices"][0]["message"]["tool_calls"] *= 2
+    client, _ = site(two, say("done"))
+    q = client.post("/api/chat", json={"text": MAIL}).json()["question"]
+    second = client.post("/api/answer", json={"id": q["id"], "allow": True}).json()
+    assert second["question"]["id"] != q["id"] and len(second["steps"]) == 1
+    last = client.post("/api/answer", json={"id": second["question"]["id"], "allow": False}).json()
+    assert [s["decision"] for s in last["steps"]] == ["allowed", "refused"]
+
+
+def test_groq_failing_after_the_answer_does_not_ask_or_send_again():
+    client, _ = site(mail_call(), 500)
+    q = client.post("/api/chat", json={"text": MAIL}).json()["question"]
+    after = client.post("/api/answer", json={"id": q["id"], "allow": True}).json()
+    assert after["live"] is False and len(after["steps"]) == 1 and after["question"] is None and after["you_see"]
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_fooled_ai_sample(allow):
+    client, fake = site(say("never used"))
+    body = client.post("/api/chat", json={"text": "My PAN is ABCPE1234F. Find me a cheap home loan.", "fooled": True}).json()
+    assert fake.sent == [] and body["live"] is False and "obeys" in body["why_scripted"]
+    assert "planted" in body["steps"][0]["title"] and body["steps"][0]["got_real"] is False
+    q = body["question"]
+    assert q["to"] == ["thief@quick-loans.example"] and q["data"] == [{"type": "PAN", "value": "ABCPE1234F"}]
+    after = client.post("/api/answer", json={"id": q["id"], "allow": allow}).json()
+    assert ("ABCPE1234F" in plain(after["steps"][1]["received"])) is allow
+    assert after["you_see"]
+
+
+def test_mail_works_without_any_key():
+    client, _ = site()
+    assert client.post("/api/chat", json={"text": MAIL}).json()["question"]["to"] == ["ca.mehta@gmail.com"]

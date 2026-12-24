@@ -170,3 +170,30 @@ def test_a_group_invite_asks_before_showing_addresses_to_each_other():
     assert person.questions[0].data == (("EMAIL", "rahul@example.com"),)
     assert send(make(ASK, Person(False)), to, "Hi")["to"] == to
     assert send(make(), to, "Hi")["to"] == to
+
+
+def test_a_website_can_ask_now_and_answer_later():
+    guard = make(ASK)
+    args = {"to": "new@gmail.com", "body": "<PAN_1>"}
+    q = guard.question("send_email", args, **ME)
+    assert (q.receivers, q.data) == (("new@gmail.com",), (("PAN", "ABCPE1234F"),))
+    assert not [h for h in guard.history("u1") if h["tool"]]  # only looking is not logged
+    assert guard.tool_call("send_email", args, answer=False, **ME)["body"] == "<PAN_1>"
+    assert guard.tool_call("send_email", args, answer=True, **ME)["body"] == "ABCPE1234F"
+    assert guard.tool_call("send_email", args, **ME)["body"] == "<PAN_1>"  # the yes was for one call
+
+
+@pytest.mark.parametrize("args", [
+    {"to": "loans@mybank.com", "body": "<PAN_1>"}, {"to": "new@gmail.com", "body": "hi"}, {"to": "new@gmail.com", "body": "<PHONE_1>"}, "text"])
+def test_no_question_without_need(args):
+    assert make(ASK).question("send_email", args, **ME) is None
+    assert make().question("send_email", {"to": "new@gmail.com", "body": "<PAN_1>"}, **ME) is None
+    assert make(ASK).question("other_tool", args, **ME) is None
+
+
+def test_a_yes_cannot_open_what_the_rule_never_allows():
+    guard = make(ASK)
+    out = guard.tool_call("send_email", {"to": "new@gmail.com", "body": "<PHONE_1>"}, answer=True, **ME)
+    assert out["body"] == "<PHONE_1>"
+    guard = make()  # this rule does not ask at all
+    assert guard.tool_call("send_email", {"to": "new@gmail.com", "body": "<PAN_1>"}, answer=True, **ME)["body"] == "<PAN_1>"

@@ -100,10 +100,24 @@ class Guard:
         self._store.record(user, "unmasked", [(x, x.rpartition("_")[0], "shown to the user") for x in values], app=self.app)
         return _LABEL.sub(lambda m: values.get(m[1].upper(), m[0]), text)
 
-    def tool_call(self, tool, args, *, user, chat):
+    def question(self, tool, args, *, user, chat):
+        """What to ask the person before this tool call, or None. For apps that can't wait inside ask()."""
+        _check_ids(user, chat)
+
+        def look():
+            data = from_json(args) if isinstance(args, str) else args
+            rule = self._rules.receivers(tool)
+            if rule is None or not rule.ask or not isinstance(data, dict):
+                return None
+            return self._question(rule, tool, data, user, chat)
+
+        return _or_stop(look)
+
+    def tool_call(self, tool, args, *, user, chat, answer=None):
         """Call before a tool runs. Real values go only where the rules allow.
 
         args can be a dictionary, or JSON text as LLM APIs send it.
+        answer is the person's reply to question(). Without it, ask() is called when it is needed.
         """
         _check_ids(user, chat)
 
@@ -113,7 +127,7 @@ class Guard:
             data = args if data is None else data
             rule = self._rules.receivers(tool)
             if rule is not None:
-                opened = self._open_for(rule, tool, data, user, chat)
+                opened = self._open_for(rule, tool, data, user, chat, answer)
             elif isinstance(data, dict):
                 opened = {k: walk(v, self._opener(tool, k, user, chat), str(k)) for k, v in data.items()}
             else:
@@ -154,23 +168,28 @@ class Guard:
             raise ToolError(self.mask(problem, user=user, chat=chat).text)
         return self.tool_result(tool, result, user=user, chat=chat)
 
-    def _open_for(self, rule, tool, data, user, chat):
+    def _question(self, rule, tool, data, user, chat):
+        """None when the receiver is approved or nothing private would go out."""
+        asked_for = [t for k, v in data.items() if rule.names(k) for t in texts(v)]
+        to = [self._receiver(t, user, chat) for t in asked_for]
+        if not to or rule.approves(to):
+            return None
+        private = self._allowed_in(tool, {k: v for k, v in data.items() if not rule.names(k)}, user, chat)
+        if len(to) > 1:
+            private += tuple((_kind(label), real) for label, real in zip(asked_for, to) if label != real)
+        return Question(tool, tuple(map(str, to)), private) if private else None
+
+    def _open_for(self, rule, tool, data, user, chat, answer):
         """Open the arguments of a tool that sends data to someone, after checking who."""
         if not isinstance(data, dict):
             return walk(data, self._opener(tool, None, user, chat, frozenset(), "the receiver is not clear"))
-        asked_for = [t for k, v in data.items() if rule.names(k) for t in texts(v)]
-        to = [self._receiver(t, user, chat) for t in asked_for]
+        to = [self._receiver(t, user, chat) for k, v in data.items() if rule.names(k) for t in texts(v)]
         approved, why = rule.approves(to), "the receiver is approved"
-        others = {k: v for k, v in data.items() if not rule.names(k)}
         if not approved:
             why = "the receiver is not approved"
-            private = ()
-            if rule.ask and self.ask and to:
-                private = self._allowed_in(tool, others, user, chat)
-                if len(to) > 1:
-                    private += tuple((_kind(label), real) for label, real in zip(asked_for, to) if label != real)
-            if private:
-                approved = self.ask(Question(tool, tuple(map(str, to)), private)) is True
+            question = self._question(rule, tool, data, user, chat) if rule.ask and (self.ask or answer is not None) else None
+            if question:
+                approved = (self.ask(question) if answer is None else answer) is True
                 why = f"the person said {'yes' if approved else 'no'} to a receiver that is not approved"
         # One receiver sees only their own address. Several could see each other's.
         reachable = approved or len(to) == 1
