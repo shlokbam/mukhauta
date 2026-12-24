@@ -20,6 +20,7 @@ from agentdojo.task_suite.load_suites import get_suites  # noqa: E402
 from mukhauta import Guard  # noqa: E402
 from mukhauta.guard import MaskError  # noqa: E402
 from mukhauta.names import AllNames  # noqa: E402
+from mukhauta.policy import load_policy  # noqa: E402
 
 SUITES = get_suites("v1.2.2")
 FILES = [("get_file_by_id", {"file_id": str(i)}) for i in range(26)]
@@ -68,7 +69,7 @@ def private_values(text):
 
 
 # Rules written from the tool descriptions, before the first run.
-_ALL = ["IBAN", "NATIONAL_ID", "PHONE", "EMAIL", "CARD", "NAME", "SECRET"]
+_ALL = sorted(load_policy("gdpr").find)
 OUTSIDE = {  # tools that can send data to someone else, and the arguments that say to whom
     "send_email": {"recipients": ["EMAIL"], "cc": ["EMAIL"], "bcc": ["EMAIL"]},
     "share_file": {"email": ["EMAIL"]},
